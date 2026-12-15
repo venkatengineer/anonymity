@@ -32,10 +32,11 @@ app/src/main/java/com/veil/vault/
 │   ├── storage/                     # EncryptedFileStorage (atomic opaque .vblob files)
 │   ├── browser/                     # GeckoBrowserSessionManager & BrowserUrlSanitizer
 │   ├── decoy/                       # DecoyGameEngine (isolated)
-│   ├── vpn/                         # WireGuardVpnManager, WireGuardConfigValidator, BackendAdapter
-│   ├── network/                     # AndroidNetworkSecurityManager, DeviceChallengeAuthenticator
-│   ├── motion/                      # MotionDetector, AndroidMotionDetectionManager, VeilEmergencyLockManager
-│   ├── security/                    # TimeProvider, SecurityAuditLogger
+│   ├── vpn/                         # WireGuardVpnManager, VeilVpnForegroundService, AndroidVpnPermissionManager, ConfigValidator, BackendAdapter
+│   ├── network/                     # discovery/ (WifiIntelligenceEngine, BluetoothIntelligenceEngine, CompanionDeviceAssociationHelper, OuiVendorLookup),
+│   │                                # monitoring/ (SecurityEventEngine), permissions/ (NetworkPermissionManager), security/ (RouterIntegrationAdapter)
+│   ├── motion/                      # MotionDetector (linear + adaptive gravity), AndroidMotionDetectionManager, VeilEmergencyLockManager
+│   ├── security/                    # TimeProvider, SecurityAuditLogger, SystemDialogInFlightGuard
 │   └── wipe/                        # WipeStateStore, VeilWipeManager
 └── feature/
     ├── authentication/              # InitialSetupScreen, CredentialSetupScreen, MainAuthScreen, AuthViewModel
@@ -43,8 +44,9 @@ app/src/main/java/com/veil/vault/
     ├── browser/                     # PrivateBrowserScreen, BrowserSettingsScreen, BrowserViewModel
     ├── decoy/                       # DecoyGameScreen, DecoyGameViewModel
     ├── vpn/                         # VpnDashboardScreen, VpnViewModel
-    ├── network/                     # NetworkSecurityScreen, ApprovedDevicesScreen, NetworkAndDevicesViewModel
-    └── settings/                    # SecuritySettingsScreen, MotionLockSettingsScreen, EmergencyWipeScreen
+    ├── network/                     # ApprovedDevicesScreen (Ed25519 peers), NetworkAndDevicesViewModel
+    ├── networkguardian/             # dashboard/, wifi/, bluetooth/, devices/, threats/, NetworkGuardianViewModel
+    └── settings/                    # SecuritySettingsScreen, MotionLockSettingsScreen, MotionDiagnosticsScreen, EmergencyWipeScreen
 ```
 
 ---

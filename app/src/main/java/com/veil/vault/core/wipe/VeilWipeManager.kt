@@ -8,6 +8,9 @@ import com.veil.vault.core.database.VeilDatabase
 import com.veil.vault.core.database.VeilDatabaseManager
 import com.veil.vault.core.decoy.DecoyGameEngine
 import com.veil.vault.core.network.AndroidNetworkSecurityManager
+import com.veil.vault.core.network.discovery.BluetoothIntelligenceEngine
+import com.veil.vault.core.network.discovery.WifiIntelligenceEngine
+import com.veil.vault.core.network.monitoring.SecurityEventEngine
 import com.veil.vault.core.security.SecurityAuditLogger
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.storage.EncryptedFileStorage
@@ -48,7 +51,10 @@ class VeilWipeManager(
     private val networkSecurityManager: AndroidNetworkSecurityManager,
     private val decoyGameEngine: DecoyGameEngine,
     private val motionDetectionManager: MotionDetectionManager,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val wifiIntelligenceEngine: WifiIntelligenceEngine? = null,
+    private val bluetoothIntelligenceEngine: BluetoothIntelligenceEngine? = null,
+    private val securityEventEngine: SecurityEventEngine? = null
 ) : WipeManager {
 
     @Inject
@@ -63,7 +69,10 @@ class VeilWipeManager(
         vpnManager: VpnManager,
         networkSecurityManager: AndroidNetworkSecurityManager,
         decoyGameEngine: DecoyGameEngine,
-        motionDetectionManager: MotionDetectionManager
+        motionDetectionManager: MotionDetectionManager,
+        wifiIntelligenceEngine: WifiIntelligenceEngine,
+        bluetoothIntelligenceEngine: BluetoothIntelligenceEngine,
+        securityEventEngine: SecurityEventEngine
     ) : this(
         context = context,
         wipeStateStore = wipeStateStore,
@@ -76,7 +85,10 @@ class VeilWipeManager(
         networkSecurityManager = networkSecurityManager,
         decoyGameEngine = decoyGameEngine,
         motionDetectionManager = motionDetectionManager,
-        ioDispatcher = Dispatchers.IO
+        ioDispatcher = Dispatchers.IO,
+        wifiIntelligenceEngine = wifiIntelligenceEngine,
+        bluetoothIntelligenceEngine = bluetoothIntelligenceEngine,
+        securityEventEngine = securityEventEngine
     )
 
     private val wipeMutex = Mutex()
@@ -144,6 +156,9 @@ class VeilWipeManager(
         } catch (_: Exception) {
         }
         networkSecurityManager.wipePreferences()
+        wifiIntelligenceEngine?.resetVolatileState()
+        bluetoothIntelligenceEngine?.resetVolatileState()
+        securityEventEngine?.clearDedupCache()
         advanceStage(WipeStage.VPN_DEVICE_DELETED)
 
         // Stage 9: Close and delete SQLCipher database + DB key material

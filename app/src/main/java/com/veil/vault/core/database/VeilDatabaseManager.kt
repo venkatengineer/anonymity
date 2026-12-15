@@ -7,6 +7,7 @@ import com.veil.vault.core.crypto.MemoryCleaner
 import com.veil.vault.core.database.dao.ApprovedDeviceDao
 import com.veil.vault.core.database.dao.CredentialDao
 import com.veil.vault.core.database.dao.KeyRegistryDao
+import com.veil.vault.core.database.dao.NetworkGuardianDao
 import com.veil.vault.core.database.dao.SecurityConfigDao
 import com.veil.vault.core.database.dao.VaultItemDao
 import com.veil.vault.core.database.dao.VpnConfigDao
@@ -76,4 +77,5 @@ class VeilDatabaseManager @Inject constructor(
     fun securityConfigDao(): SecurityConfigDao = getDatabase().securityConfigDao()
     fun approvedDeviceDao(): ApprovedDeviceDao = getDatabase().approvedDeviceDao()
     fun vpnConfigDao(): VpnConfigDao = getDatabase().vpnConfigDao()
+    fun networkGuardianDao(): NetworkGuardianDao = getDatabase().networkGuardianDao()
 }

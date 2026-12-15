@@ -90,6 +90,10 @@ class SecuritySettingsViewModel @Inject constructor(
         motionDetectionManager.setTestMode(enabled)
     }
 
+    fun refreshMotionDiagnostics() {
+        motionDetectionManager.refreshSensorAvailability()
+    }
+
     fun rotateVaultPassword(currentPwd: CharArray, newPwd: CharArray) {
         viewModelScope.launch {
             val res = authManager.rotateVaultPassword(currentPwd, newPwd)

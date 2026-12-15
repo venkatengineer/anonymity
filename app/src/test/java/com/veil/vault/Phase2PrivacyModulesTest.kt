@@ -20,6 +20,7 @@ import com.veil.vault.core.session.VaultSessionState
 import com.veil.vault.core.session.VeilAppState
 import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.core.wipe.WipeStateStore
+import com.veil.vault.core.vpn.AndroidVpnPermissionManager
 import com.veil.vault.core.vpn.WireGuardConfigValidator
 import com.veil.vault.core.vpn.WireGuardVpnManager
 import com.veil.vault.data.repository.ApprovedDeviceRepositoryImpl
@@ -123,6 +124,7 @@ class Phase2PrivacyModulesTest {
         val vpnManager = WireGuardVpnManager(
             context = null,
             backend = backend,
+            permissionManager = AndroidVpnPermissionManager(backend),
             vpnConfigDaoProvider = Provider { db.vpnConfigDao() },
             securityConfigDaoProvider = Provider { db.securityConfigDao() },
             keyHierarchyManager = keyHierarchy,
@@ -174,6 +176,7 @@ class Phase2PrivacyModulesTest {
         backend.permissionIntent = null
         backend.alwaysOn = true
         backend.lockdown = true
+        backend.stats = com.veil.vault.core.vpn.VpnBackendStats(1024L, 2048L, latestHandshakeEpochMs = timeProvider.wallClockEpochMs())
         assertThat(vpnManager.connect().isSuccess).isTrue()
         assertThat(vpnManager.status.value.state).isEqualTo(VpnConnectionState.CONNECTED)
         assertThat(vpnManager.status.value.isTrafficProtected).isTrue()
@@ -192,6 +195,29 @@ class Phase2PrivacyModulesTest {
         vpnManager.onUnderlyingNetworkLost()
         assertThat(vpnManager.status.value.state).isEqualTo(VpnConnectionState.RECONNECTING)
         assertThat(vpnManager.status.value.isTrafficProtected).isFalse()
+
+        // Reconnect and removeConfiguration cleanup
+        assertThat(vpnManager.reconnect().isSuccess).isTrue()
+        assertThat(vpnManager.status.value.state).isEqualTo(VpnConnectionState.CONNECTED)
+        vpnManager.removeConfiguration()
+        assertThat(vpnManager.status.value.profile).isNull()
+        assertThat(vpnManager.status.value.state).isEqualTo(VpnConnectionState.DISCONNECTED)
+
+        // Import raw .conf wg-quick profile
+        val rawConf = """
+            [Interface]
+            PrivateKey = $clientPriv
+            Address = 10.8.0.2/32
+            DNS = 10.8.0.1
+
+            [Peer]
+            PublicKey = $serverKey
+            Endpoint = vpn.example.org:51820
+            AllowedIPs = 0.0.0.0/0, ::/0
+            PersistentKeepalive = 25
+        """.trimIndent()
+        assertThat(vpnManager.importWgQuickConfig("Imported Conf", rawConf).isSuccess).isTrue()
+        assertThat(vpnManager.status.value.profile?.isConfigured).isTrue()
     }
 
     @Test
@@ -256,7 +282,7 @@ class Phase2PrivacyModulesTest {
     fun motionDetector_filtersNormalHandling_andTriggersEmergencyLockOnSustainedSpikes() = runTest {
         val detector = MotionDetector(cooldownMs = 3_000L)
 
-        // Normal walking / gravity variations must NOT trigger
+        // Normal walking / gravity variations must NOT trigger (initializes adaptive gravity filter)
         repeat(10) { i ->
             assertThat(
                 detector.onAccelerometerSample(0.5f, 9.9f, 1.2f, i * 100L, MotionSensitivity.MEDIUM)
@@ -265,23 +291,32 @@ class Phase2PrivacyModulesTest {
 
         // Gentle table placement (single brief bump) must NOT trigger
         assertThat(
-            detector.onAccelerometerSample(0f, 23f, 0f, 2000L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 35f, 0f, 2000L, MotionSensitivity.MEDIUM)
         ).isFalse()
 
         // Second spike outside 550ms window must NOT trigger
         assertThat(
-            detector.onAccelerometerSample(0f, 23f, 0f, 2700L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 35f, 0f, 2700L, MotionSensitivity.MEDIUM)
         ).isFalse()
 
-        // Sustained rapid snatch/shake within 550ms window triggers lock (calibrated 1.25g excess = ~22.1 m/s^2)
+        // Sustained rapid snatch/shake within 550ms window triggers lock (calibrated 1.25g excess after adaptive filter)
         assertThat(
-            detector.onAccelerometerSample(0f, 23f, 0f, 2900L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 35f, 0f, 2900L, MotionSensitivity.MEDIUM)
         ).isTrue()
 
         // Cooldown suppresses immediate re-trigger
         assertThat(
             detector.onAccelerometerSample(0f, 35f, 0f, 3100L, MotionSensitivity.MEDIUM)
         ).isFalse()
+
+        // Verify linear acceleration path handles gravity-free hardware events after cooldown
+        detector.reset()
+        assertThat(
+            detector.onLinearAccelerationSample(0f, 18f, 0f, 100L, MotionSensitivity.MEDIUM)
+        ).isFalse()
+        assertThat(
+            detector.onLinearAccelerationSample(0f, 20f, 0f, 300L, MotionSensitivity.MEDIUM)
+        ).isTrue()
 
         // Verify EmergencyLockManager revokes Vault and App sessions and returns state to DECOY_GAME without wiping
         val settingsRepo = SecuritySettingsRepositoryImpl(Provider { db.securityConfigDao() }, sessionManager)

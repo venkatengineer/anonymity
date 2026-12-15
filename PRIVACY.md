@@ -22,10 +22,10 @@ PROJECT VEIL contains **no analytics SDKs, crash telemetry reporters, ad network
 
 ## 3. Permissions & Justification
 
-- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`: Required for Private Browser navigation, WireGuard VPN tunneling, and network/VPN drop detection.
-- `FOREGROUND_SERVICE`: Supports active Android `VpnService` operation.
-- `ACCESS_FINE_LOCATION`, `NEARBY_WIFI_DEVICES` (`neverForLocation`): Requested **only** when the user explicitly chooses to inspect current Wi-Fi SSID/security details.
-- `BLUETOOTH_CONNECT` (API 31+): Requested **only** when the user opens and authorizes Bluetooth device inspection.
+- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`: Required for Private Browser navigation, WireGuard VPN tunneling, NSD/mDNS discovery, and network/VPN drop detection.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`: Supports user-visible `VeilVpnForegroundService` lifecycle status notifications.
+- `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `NEARBY_WIFI_DEVICES` (`neverForLocation`), `ACCESS_LOCAL_NETWORK` (API 37+): Requested **only** with pre-prompt rationale when the user inspects Wi-Fi or local network devices.
+- `BLUETOOTH_SCAN` (`neverForLocation`), `BLUETOOTH_CONNECT` (API 31+; Location fallback on API 26..30): Requested **only** with rationale when the user enters Bluetooth Guardian.
 - **Not requested:** No `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `CAMERA`, `RECORD_AUDIO`, or `READ_CONTACTS`. Photo import uses Android Photo Picker and Storage Access Framework.
 
 ## 4. Backup Policy

@@ -78,9 +78,14 @@ class FakeVpnBackendAdapter : VpnBackendAdapter {
     var failNextConnect: Boolean = false
     var currentState: Tunnel.State = Tunnel.State.DOWN
     var lastConfig: String? = null
-    var stats: VpnBackendStats = VpnBackendStats(1024L, 2048L)
+    var stats: VpnBackendStats = VpnBackendStats(1024L, 2048L, latestHandshakeEpochMs = 1_700_000_000_000L)
+    var registeredAlwaysOnCallback: (() -> Unit)? = null
 
     override fun preparePermission(): Intent? = permissionIntent
+
+    override fun setAlwaysOnCallback(callback: () -> Unit) {
+        registeredAlwaysOnCallback = callback
+    }
 
     override fun setState(tunnel: Tunnel, state: Tunnel.State, wgQuickConfig: String?): Tunnel.State {
         if (state == Tunnel.State.UP && failNextConnect) {

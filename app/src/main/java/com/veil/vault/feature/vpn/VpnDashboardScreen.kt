@@ -13,14 +13,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,12 +49,28 @@ fun VpnDashboardScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    var showPasteConfigDialog by remember { mutableStateOf(false) }
+
     val vpnPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.connect()
+        viewModel.onSystemDialogResult(
+            granted = result.resultCode == Activity.RESULT_OK,
+            retryConnect = true
+        )
+    }
+
+    val importConfFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        viewModel.onSystemDialogResult(granted = true, retryConnect = false)
+        if (uri != null) {
+            viewModel.importWgQuickFromUri(uri)
         }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshFlags()
     }
 
     var profileName by remember(status.profile?.profileName) {
@@ -80,7 +100,7 @@ fun VpnDashboardScreen(
         topBar = {
             VeilTopBar(
                 title = "VPN & Network Protection",
-                subtitle = "WireGuard Tunnel",
+                subtitle = "WireGuard Android Tunnel",
                 onBack = onBack
             )
         }
@@ -93,10 +113,11 @@ fun VpnDashboardScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Status summary card
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -111,9 +132,38 @@ fun VpnDashboardScreen(
                                 status.state == VpnConnectionState.ERROR
                         )
                     }
+
+                    Text(
+                        text = "VPN Permission: ${if (status.permissionGranted) "GRANTED" else "REQUIRED"} • " +
+                            "Configuration: ${if (status.profile?.isConfigured == true) "CONFIGURED" else "MISSING"}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = "Endpoint: ${status.profile?.endpointHostPort ?: "Not configured"} • " +
+                            "Transport: ${status.activeUnderlyingTransport}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "TUN Interface: ${if (status.hasActiveTunnelInterface) "ACTIVE" else "DOWN"} • " +
+                            "Handshake: ${if (status.handshakeVerified) "VERIFIED" else "AWAITING PEER"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Duration: ${status.connectionDurationSeconds}s • " +
+                            "Rx ${status.rxBytes} B / Tx ${status.txBytes} B",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = "DNS Leak Guard: ${status.dnsProtectionActive} • IPv6 Tunnel: ${status.ipv6CoveredByTunnel}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        text = "OS Always-on: ${status.osAlwaysOnEnabled} • OS Lockdown: ${status.osLockdownEnabled}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
                     Text(
                         text = if (status.isTrafficProtected) {
-                            "Traffic is routed through active WireGuard interface (DNS protected: ${status.dnsProtectionActive}, IPv6 covered: ${status.ipv6CoveredByTunnel})."
+                            "TUN interface is active through WireGuard."
                         } else {
                             "Traffic is NOT protected by VEIL VPN."
                         },
@@ -124,13 +174,9 @@ fun VpnDashboardScreen(
                             MaterialTheme.colorScheme.error
                         }
                     )
-                    Text(
-                        text = "OS Always-on VPN: ${status.osAlwaysOnEnabled} • OS Lockdown (Block without VPN): ${status.osLockdownEnabled}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
                     if (!status.errorMessage.isNullOrBlank()) {
                         Text(
-                            text = status.errorMessage.orEmpty(),
+                            text = "Last error: ${status.errorMessage.orEmpty()}",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -138,23 +184,27 @@ fun VpnDashboardScreen(
                 }
             }
 
+            // Connect / Disconnect / Reconnect buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = {
                         val intent = viewModel.prepareVpnPermission()
                         if (intent != null) {
+                            viewModel.onLaunchingSystemDialog()
                             vpnPermLauncher.launch(intent)
                         } else {
                             viewModel.connect()
                         }
                     },
-                    enabled = status.profile?.isConfigured == true && !status.isTrafficProtected,
+                    enabled = status.profile?.isConfigured == true &&
+                        status.state != VpnConnectionState.CONNECTED &&
+                        status.state != VpnConnectionState.CONNECTING,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Connect VPN")
+                    Text("Connect")
                 }
                 OutlinedButton(
                     onClick = { viewModel.disconnect() },
@@ -164,6 +214,46 @@ fun VpnDashboardScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Disconnect")
+                }
+                OutlinedButton(
+                    onClick = { viewModel.reconnect() },
+                    enabled = status.profile?.isConfigured == true,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Reconnect")
+                }
+            }
+
+            // Import / Remove Configuration buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.onLaunchingSystemDialog()
+                        importConfFileLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import .conf")
+                }
+                OutlinedButton(
+                    onClick = { showPasteConfigDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Paste Config")
+                }
+                if (status.profile?.isConfigured == true) {
+                    OutlinedButton(
+                        onClick = { viewModel.removeConfiguration() },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Remove")
+                    }
                 }
             }
 
@@ -179,14 +269,13 @@ fun VpnDashboardScreen(
             }
 
             SecurityNoticeCard(
-                title = "Encryption vs. Anonymity",
-                body = "A WireGuard VPN encrypts traffic between your device and your configured VPN endpoint, " +
-                    "masks your IP address from destination sites, and routes DNS through the tunnel when configured. " +
-                    "However, your VPN server provider still sees destination IPs and timestamps—VPN is NOT absolute anonymity, " +
-                    "and requires a real trusted WireGuard server endpoint."
+                title = "Encryption vs. Anonymity & Real Server Requirement",
+                body = "WireGuard encrypts traffic to your configured endpoint and routes DNS through the tunnel when specified. " +
+                    "A real WireGuard server endpoint and keys are required—VEIL never fakes a connection or invents keys. " +
+                    "VPN is not absolute anonymity: your VPN provider can observe destination IPs and timestamps."
             )
 
-            Text("WireGuard Endpoint Configuration", style = MaterialTheme.typography.titleMedium)
+            Text("Manual WireGuard Configuration", style = MaterialTheme.typography.titleMedium)
 
             OutlinedTextField(
                 value = profileName,
@@ -281,5 +370,37 @@ fun VpnDashboardScreen(
                 Text("Encrypt & Save WireGuard Profile")
             }
         }
+    }
+
+    if (showPasteConfigDialog) {
+        var rawConfigText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPasteConfigDialog = false },
+            title = { Text("Import WireGuard Configuration") },
+            text = {
+                OutlinedTextField(
+                    value = rawConfigText,
+                    onValueChange = { rawConfigText = it },
+                    label = { Text("Paste wg-quick .conf text") },
+                    minLines = 6,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val text = rawConfigText
+                    rawConfigText = ""
+                    showPasteConfigDialog = false
+                    viewModel.importWgQuickText("Imported Profile", text)
+                }) {
+                    Text("Import")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteConfigDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

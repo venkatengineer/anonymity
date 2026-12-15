@@ -1,23 +1,32 @@
 package com.veil.vault.feature.vpn
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.domain.repository.SecuritySettingsRepository
 import com.veil.vault.domain.repository.VpnManager
 import com.veil.vault.domain.repository.VpnProfileInput
 import com.veil.vault.domain.repository.VpnStatusSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 
 @HiltViewModel
 class VpnViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val vpnManager: VpnManager,
-    private val settingsRepository: SecuritySettingsRepository
+    private val settingsRepository: SecuritySettingsRepository,
+    private val systemDialogGuard: SystemDialogInFlightGuard
 ) : ViewModel() {
 
     val status: StateFlow<VpnStatusSnapshot> = vpnManager.status
@@ -27,6 +36,7 @@ class VpnViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            vpnManager.refreshPermissionState()
             vpnManager.loadSavedProfileSummary()
             vpnManager.refreshSystemVpnFlags()
         }
@@ -44,7 +54,53 @@ class VpnViewModel @Inject constructor(
         }
     }
 
+    fun importWgQuickText(profileName: String, rawText: String) {
+        viewModelScope.launch {
+            val result = vpnManager.importWgQuickConfig(profileName, rawText)
+            _message.value = result.fold(
+                onSuccess = { "Imported and encrypted WireGuard configuration." },
+                onFailure = { it.message ?: "Failed to import WireGuard configuration." }
+            )
+        }
+    }
+
+    fun importWgQuickFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    stream.readBytes().toString(StandardCharsets.UTF_8)
+                }
+            }
+            if (raw.isNullOrBlank()) {
+                _message.value = "Selected file is empty or unreadable."
+                return@launch
+            }
+            importWgQuickText("Imported Profile", raw)
+        }
+    }
+
+    fun removeConfiguration() {
+        viewModelScope.launch {
+            vpnManager.removeConfiguration()
+            _message.value = "WireGuard configuration removed."
+        }
+    }
+
     fun prepareVpnPermission(): Intent? = vpnManager.prepareVpnPermission()
+
+    fun onLaunchingSystemDialog() {
+        systemDialogGuard.markSystemDialogLaunched()
+    }
+
+    fun onSystemDialogResult(granted: Boolean, retryConnect: Boolean) {
+        systemDialogGuard.clear()
+        vpnManager.refreshPermissionState()
+        if (granted && retryConnect) {
+            connect()
+        } else if (!granted) {
+            _message.value = "Android VPN authorization was denied or canceled."
+        }
+    }
 
     fun connect() {
         viewModelScope.launch {
@@ -58,6 +114,15 @@ class VpnViewModel @Inject constructor(
     fun disconnect() {
         viewModelScope.launch {
             vpnManager.disconnect()
+        }
+    }
+
+    fun reconnect() {
+        viewModelScope.launch {
+            val res = vpnManager.reconnect()
+            res.onFailure {
+                _message.value = it.message ?: "VPN reconnect failed."
+            }
         }
     }
 

@@ -10,29 +10,48 @@ import com.veil.vault.core.database.VeilDatabaseManager
 import com.veil.vault.core.database.dao.ApprovedDeviceDao
 import com.veil.vault.core.database.dao.CredentialDao
 import com.veil.vault.core.database.dao.KeyRegistryDao
+import com.veil.vault.core.database.dao.NetworkGuardianDao
 import com.veil.vault.core.database.dao.SecurityConfigDao
 import com.veil.vault.core.database.dao.VaultItemDao
 import com.veil.vault.core.database.dao.VpnConfigDao
 import com.veil.vault.core.motion.AndroidMotionDetectionManager
 import com.veil.vault.core.motion.VeilEmergencyLockManager
 import com.veil.vault.core.network.AndroidNetworkSecurityManager
+import com.veil.vault.core.network.discovery.BluetoothIntelligenceEngine
+import com.veil.vault.core.network.discovery.WifiIntelligenceEngine
+import com.veil.vault.core.network.permissions.NetworkPermissionManager
+import com.veil.vault.core.network.security.AndroidRouterIntegrationAdapter
 import com.veil.vault.core.security.SystemTimeProvider
 import com.veil.vault.core.security.TimeProvider
+import com.veil.vault.core.vpn.AndroidVpnPermissionManager
 import com.veil.vault.core.vpn.AndroidWireGuardBackendAdapter
 import com.veil.vault.core.vpn.VpnBackendAdapter
 import com.veil.vault.core.vpn.WireGuardVpnManager
 import com.veil.vault.core.wipe.VeilWipeManager
 import com.veil.vault.data.repository.ApprovedDeviceRepositoryImpl
+import com.veil.vault.data.repository.MotionSettingsRepositoryImpl
+import com.veil.vault.data.repository.NetworkGuardianRepositoryImpl
 import com.veil.vault.data.repository.SecuritySettingsRepositoryImpl
 import com.veil.vault.data.repository.VaultRepositoryImpl
 import com.veil.vault.domain.repository.ApprovedDeviceRepository
+import com.veil.vault.domain.repository.BluetoothIntelligenceRepository
 import com.veil.vault.domain.repository.BrowserSessionManager
 import com.veil.vault.domain.repository.EmergencyLockManager
 import com.veil.vault.domain.repository.MotionDetectionManager
+import com.veil.vault.domain.repository.MotionSensorRepository
+import com.veil.vault.domain.repository.MotionSettingsRepository
+import com.veil.vault.domain.repository.NetworkGuardianRepository
+import com.veil.vault.domain.repository.NetworkPermissionRepository
 import com.veil.vault.domain.repository.NetworkSecurityManager
+import com.veil.vault.domain.repository.RouterIntegrationAdapter
 import com.veil.vault.domain.repository.SecuritySettingsRepository
 import com.veil.vault.domain.repository.VaultRepository
+import com.veil.vault.domain.repository.VpnConfigurationRepository
 import com.veil.vault.domain.repository.VpnManager
+import com.veil.vault.domain.repository.VpnPermissionManager
+import com.veil.vault.domain.repository.VpnStateRepository
+import com.veil.vault.domain.repository.WifiIntelligenceRepository
+import com.veil.vault.domain.repository.WireGuardManager
 import com.veil.vault.domain.repository.WipeManager
 import dagger.Binds
 import dagger.Module
@@ -79,11 +98,47 @@ abstract class VeilBindingsModule {
 
     @Binds
     @Singleton
+    abstract fun bindVpnPermissionManager(impl: AndroidVpnPermissionManager): VpnPermissionManager
+
+    @Binds
+    @Singleton
     abstract fun bindVpnManager(impl: WireGuardVpnManager): VpnManager
 
     @Binds
     @Singleton
+    abstract fun bindWireGuardManager(impl: WireGuardVpnManager): WireGuardManager
+
+    @Binds
+    @Singleton
+    abstract fun bindVpnStateRepository(impl: WireGuardVpnManager): VpnStateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindVpnConfigurationRepository(impl: WireGuardVpnManager): VpnConfigurationRepository
+
+    @Binds
+    @Singleton
     abstract fun bindNetworkSecurityManager(impl: AndroidNetworkSecurityManager): NetworkSecurityManager
+
+    @Binds
+    @Singleton
+    abstract fun bindNetworkGuardianRepository(impl: NetworkGuardianRepositoryImpl): NetworkGuardianRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindNetworkPermissionRepository(impl: NetworkPermissionManager): NetworkPermissionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindWifiIntelligenceRepository(impl: WifiIntelligenceEngine): WifiIntelligenceRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBluetoothIntelligenceRepository(impl: BluetoothIntelligenceEngine): BluetoothIntelligenceRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindRouterIntegrationAdapter(impl: AndroidRouterIntegrationAdapter): RouterIntegrationAdapter
 
     @Binds
     @Singleton
@@ -95,13 +150,17 @@ abstract class VeilBindingsModule {
 
     @Binds
     @Singleton
+    abstract fun bindMotionSensorRepository(impl: AndroidMotionDetectionManager): MotionSensorRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindMotionSettingsRepository(impl: MotionSettingsRepositoryImpl): MotionSettingsRepository
+
+    @Binds
+    @Singleton
     abstract fun bindWipeManager(impl: VeilWipeManager): WipeManager
 }
 
-/**
- * Provides DAO delegates backed by [VeilDatabaseManager] so that closing and
- * deleting the encrypted database during Emergency Wipe never leaves stale DAO references.
- */
 @Module
 @InstallIn(SingletonComponent::class)
 object VeilDatabaseModule {
@@ -126,4 +185,7 @@ object VeilDatabaseModule {
 
     @Provides
     fun provideVpnConfigDao(manager: VeilDatabaseManager): VpnConfigDao = manager.vpnConfigDao()
+
+    @Provides
+    fun provideNetworkGuardianDao(manager: VeilDatabaseManager): NetworkGuardianDao = manager.networkGuardianDao()
 }

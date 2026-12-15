@@ -1,11 +1,14 @@
 package com.veil.vault.core.vpn
 
 import com.veil.vault.domain.repository.VpnProfileInput
+import com.wireguard.config.Config
 import com.wireguard.crypto.Key
+import java.io.BufferedReader
+import java.io.StringReader
 
 /**
- * Validates explicit WireGuard endpoint, Curve25519 keys, DNS servers, and AllowedIPs
- * to prevent misconfigured DNS leaks, empty endpoints, or unencrypted fallbacks.
+ * Validates and parses explicit WireGuard `.conf` configurations, Curve25519 keys,
+ * endpoints, DNS servers, and AllowedIPs to prevent DNS leaks or invalid tunnels.
  */
 object WireGuardConfigValidator {
 
@@ -15,6 +18,46 @@ object WireGuardConfigValidator {
         val ipv6Covered: Boolean = false,
         val hasExplicitDns: Boolean = false
     )
+
+    fun parseWgQuickConfig(profileName: String, rawWgQuick: String): Result<VpnProfileInput> {
+        return try {
+            val parsed = Config.parse(BufferedReader(StringReader(rawWgQuick)))
+            val iface = parsed.`interface`
+            val peer = parsed.peers.firstOrNull()
+                ?: return Result.failure(IllegalArgumentException("WireGuard config must define at least one [Peer]."))
+
+            val endpoint = peer.endpoint.orElse(null)?.toString()
+                ?: return Result.failure(IllegalArgumentException("WireGuard [Peer] must define an Endpoint."))
+
+            val addresses = iface.addresses.joinToString(", ") { it.toString() }
+            if (addresses.isBlank()) {
+                return Result.failure(IllegalArgumentException("WireGuard [Interface] must define Address."))
+            }
+
+            val dns = iface.dnsServers.joinToString(", ") { it.hostAddress ?: it.toString() }
+            val allowedIps = if (peer.allowedIps.isEmpty()) {
+                "0.0.0.0/0, ::/0"
+            } else {
+                peer.allowedIps.joinToString(", ") { it.toString() }
+            }
+            val mtu = iface.mtu.orElse(1280)
+
+            Result.success(
+                VpnProfileInput(
+                    profileName = profileName.ifBlank { "Imported WireGuard Profile" },
+                    endpointHostPort = endpoint,
+                    serverPublicKey = peer.publicKey.toBase64(),
+                    clientPrivateKey = iface.keyPair.privateKey.toBase64(),
+                    clientAddressCidr = addresses,
+                    dnsServers = dns,
+                    allowedIps = allowedIps,
+                    mtu = mtu
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(IllegalArgumentException(e.message ?: "Invalid WireGuard .conf format."))
+        }
+    }
 
     fun validate(input: VpnProfileInput, requireDnsProtection: Boolean): ValidationResult {
         if (input.profileName.isBlank()) {

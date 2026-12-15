@@ -14,6 +14,7 @@ import com.veil.vault.core.database.VeilDatabase
 import com.veil.vault.core.database.entities.CredentialType
 import com.veil.vault.core.motion.AndroidMotionDetectionManager
 import com.veil.vault.core.motion.VeilEmergencyLockManager
+import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.LaunchRoute
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VaultSessionState
@@ -190,10 +191,11 @@ class VeilStateControllerAndLifecycleTest {
             browserSessionManager = GeckoBrowserSessionManager(context),
             settingsRepository = settingsRepo
         )
+        val motionSettingsRepo = com.veil.vault.data.repository.MotionSettingsRepositoryImpl(settingsRepo)
         val manager = AndroidMotionDetectionManager(
             context = context,
             emergencyLockManager = emergencyLock,
-            settingsRepository = settingsRepo,
+            motionSettingsRepository = motionSettingsRepo,
             timeProvider = timeProvider
         )
         manager.refreshSensorAvailability()
@@ -204,5 +206,26 @@ class VeilStateControllerAndLifecycleTest {
         manager.setTestMode(true)
         manager.stopMonitoring()
         assertThat(manager.state.value.testModeActive).isFalse()
+        assertThat(manager.state.value.emergencyLockConnected).isTrue()
+    }
+
+    @Test
+    fun systemDialogInFlightGuard_defersBackgroundLockOnlyDuringBoundedWindow() {
+        val guard = SystemDialogInFlightGuard(timeProvider)
+        assertThat(guard.shouldDeferBackgroundLock()).isFalse()
+
+        guard.markSystemDialogLaunched()
+        assertThat(guard.shouldDeferBackgroundLock()).isTrue()
+
+        timeProvider.advanceSeconds(10)
+        assertThat(guard.shouldDeferBackgroundLock()).isTrue()
+
+        // Expires after 30s window so normal backgrounding cannot be bypassed
+        timeProvider.advanceSeconds(25)
+        assertThat(guard.shouldDeferBackgroundLock()).isFalse()
+
+        guard.markSystemDialogLaunched()
+        guard.clear()
+        assertThat(guard.shouldDeferBackgroundLock()).isFalse()
     }
 }

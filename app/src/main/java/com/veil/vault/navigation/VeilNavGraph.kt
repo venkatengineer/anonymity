@@ -26,8 +26,14 @@ import com.veil.vault.feature.decoy.DecoyGameViewModel
 import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.feature.network.ApprovedDevicesScreen
 import com.veil.vault.feature.network.NetworkAndDevicesViewModel
-import com.veil.vault.feature.network.NetworkSecurityScreen
+import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
+import com.veil.vault.feature.networkguardian.bluetooth.BluetoothGuardianScreen
+import com.veil.vault.feature.networkguardian.dashboard.NetworkGuardianDashboardScreen
+import com.veil.vault.feature.networkguardian.devices.DeviceSelectionScreen
+import com.veil.vault.feature.networkguardian.threats.SecurityEventsScreen
+import com.veil.vault.feature.networkguardian.wifi.WifiGuardianScreen
 import com.veil.vault.feature.settings.EmergencyWipeScreen
+import com.veil.vault.feature.settings.MotionDiagnosticsScreen
 import com.veil.vault.feature.settings.MotionLockSettingsScreen
 import com.veil.vault.feature.settings.SecuritySettingsScreen
 import com.veil.vault.feature.settings.SecuritySettingsViewModel
@@ -75,9 +81,14 @@ fun VeilNavGraph(
                 VeilRoutes.BROWSER_SETTINGS,
                 VeilRoutes.VPN_DASHBOARD,
                 VeilRoutes.NETWORK_SECURITY,
+                VeilRoutes.NETWORK_GUARDIAN_WIFI,
+                VeilRoutes.NETWORK_GUARDIAN_BLUETOOTH,
+                VeilRoutes.NETWORK_GUARDIAN_SELECTION,
+                VeilRoutes.NETWORK_GUARDIAN_EVENTS,
                 VeilRoutes.APPROVED_DEVICES,
                 VeilRoutes.SECURITY_SETTINGS,
                 VeilRoutes.MOTION_LOCK_SETTINGS,
+                VeilRoutes.MOTION_DIAGNOSTICS,
                 VeilRoutes.EMERGENCY_WIPE
             )
             VeilAppState.VAULT_LOCKED -> setOf(VeilRoutes.VAULT_UNLOCK)
@@ -87,9 +98,14 @@ fun VeilNavGraph(
                 VeilRoutes.VAULT_PHOTOS,
                 VeilRoutes.VPN_DASHBOARD,
                 VeilRoutes.NETWORK_SECURITY,
+                VeilRoutes.NETWORK_GUARDIAN_WIFI,
+                VeilRoutes.NETWORK_GUARDIAN_BLUETOOTH,
+                VeilRoutes.NETWORK_GUARDIAN_SELECTION,
+                VeilRoutes.NETWORK_GUARDIAN_EVENTS,
                 VeilRoutes.APPROVED_DEVICES,
                 VeilRoutes.SECURITY_SETTINGS,
                 VeilRoutes.MOTION_LOCK_SETTINGS,
+                VeilRoutes.MOTION_DIAGNOSTICS,
                 VeilRoutes.EMERGENCY_WIPE
             )
             VeilAppState.WIPE_PENDING -> setOf(VeilRoutes.EMERGENCY_WIPE)
@@ -237,11 +253,61 @@ fun VeilNavGraph(
         }
 
         composable(VeilRoutes.NETWORK_SECURITY) {
-            val netVm: NetworkAndDevicesViewModel = hiltViewModel()
-            NetworkSecurityScreen(
-                viewModel = netVm,
+            val guardianVm: NetworkGuardianViewModel = hiltViewModel()
+            NetworkGuardianDashboardScreen(
+                viewModel = guardianVm,
                 onBack = { navController.popBackStack() },
-                onOpenApprovedDevices = { navController.navigate(VeilRoutes.APPROVED_DEVICES) }
+                onOpenWifi = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_WIFI) },
+                onOpenBluetooth = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_BLUETOOTH) },
+                onOpenDeviceSelection = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_SELECTION) },
+                onOpenSecurityEvents = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_EVENTS) },
+                onOpenApprovedCryptoPeers = { navController.navigate(VeilRoutes.APPROVED_DEVICES) }
+            )
+        }
+
+        composable(VeilRoutes.NETWORK_GUARDIAN_WIFI) {
+            val parentEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.NETWORK_SECURITY) }.getOrNull()
+            }
+            val guardianVm: NetworkGuardianViewModel = if (parentEntry != null) hiltViewModel(parentEntry) else hiltViewModel()
+            WifiGuardianScreen(
+                viewModel = guardianVm,
+                onBack = { navController.popBackStack() },
+                onOpenDeviceSelection = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_SELECTION) }
+            )
+        }
+
+        composable(VeilRoutes.NETWORK_GUARDIAN_BLUETOOTH) {
+            val parentEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.NETWORK_SECURITY) }.getOrNull()
+            }
+            val guardianVm: NetworkGuardianViewModel = if (parentEntry != null) hiltViewModel(parentEntry) else hiltViewModel()
+            BluetoothGuardianScreen(
+                viewModel = guardianVm,
+                onBack = { navController.popBackStack() },
+                onOpenDeviceSelection = { navController.navigate(VeilRoutes.NETWORK_GUARDIAN_SELECTION) }
+            )
+        }
+
+        composable(VeilRoutes.NETWORK_GUARDIAN_SELECTION) {
+            val parentEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.NETWORK_SECURITY) }.getOrNull()
+            }
+            val guardianVm: NetworkGuardianViewModel = if (parentEntry != null) hiltViewModel(parentEntry) else hiltViewModel()
+            DeviceSelectionScreen(
+                viewModel = guardianVm,
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(VeilRoutes.NETWORK_GUARDIAN_EVENTS) {
+            val parentEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.NETWORK_SECURITY) }.getOrNull()
+            }
+            val guardianVm: NetworkGuardianViewModel = if (parentEntry != null) hiltViewModel(parentEntry) else hiltViewModel()
+            SecurityEventsScreen(
+                viewModel = guardianVm,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -272,6 +338,15 @@ fun VeilNavGraph(
         composable(VeilRoutes.MOTION_LOCK_SETTINGS) {
             val settingsVm: SecuritySettingsViewModel = hiltViewModel()
             MotionLockSettingsScreen(
+                viewModel = settingsVm,
+                onBack = { navController.popBackStack() },
+                onOpenDiagnostics = { navController.navigate(VeilRoutes.MOTION_DIAGNOSTICS) }
+            )
+        }
+
+        composable(VeilRoutes.MOTION_DIAGNOSTICS) {
+            val settingsVm: SecuritySettingsViewModel = hiltViewModel()
+            MotionDiagnosticsScreen(
                 viewModel = settingsVm,
                 onBack = { navController.popBackStack() }
             )

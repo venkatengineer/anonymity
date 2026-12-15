@@ -33,6 +33,7 @@ class VeilEmergencyLockManager @Inject constructor(
 
     private val _lockEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     override val lockEvents: SharedFlow<String> = _lockEvents.asSharedFlow()
+    override val isReady: Boolean = true
 
     override fun triggerEmergencyLock(reason: String) {
         appStateController.onEmergencyMotionLock()

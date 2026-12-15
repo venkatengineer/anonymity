@@ -24,6 +24,7 @@ import com.veil.vault.core.network.DeviceChallengeAuthenticator
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VaultSessionState
 import com.veil.vault.core.storage.EncryptedFileStorage
+import com.veil.vault.core.vpn.AndroidVpnPermissionManager
 import com.veil.vault.core.vpn.WireGuardVpnManager
 import com.veil.vault.core.wipe.VeilWipeManager
 import com.veil.vault.core.wipe.WipeStage
@@ -114,9 +115,11 @@ class EmergencyWipeStateMachineTest {
             timeProvider = timeProvider,
             ioDispatcher = Dispatchers.Unconfined
         )
+        val vpnBackend = FakeVpnBackendAdapter()
         vpnManager = WireGuardVpnManager(
             context = null,
-            backend = FakeVpnBackendAdapter(),
+            backend = vpnBackend,
+            permissionManager = AndroidVpnPermissionManager(vpnBackend),
             vpnConfigDaoProvider = Provider { db.vpnConfigDao() },
             securityConfigDaoProvider = Provider { db.securityConfigDao() },
             keyHierarchyManager = keyHierarchy,

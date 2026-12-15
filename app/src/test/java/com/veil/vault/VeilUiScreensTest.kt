@@ -19,9 +19,17 @@ import com.veil.vault.core.crypto.KeyHierarchyManager
 import com.veil.vault.core.database.VeilDatabase
 import com.veil.vault.core.database.entities.CredentialType
 import com.veil.vault.core.decoy.DecoyGameEngine
+import com.veil.vault.core.network.discovery.BluetoothIntelligenceEngine
+import com.veil.vault.core.network.discovery.CompanionDeviceAssociationHelper
+import com.veil.vault.core.network.discovery.WifiIntelligenceEngine
+import com.veil.vault.core.network.monitoring.SecurityEventEngine
+import com.veil.vault.core.network.permissions.NetworkPermissionManager
+import com.veil.vault.core.network.security.AndroidRouterIntegrationAdapter
+import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.core.wipe.WipeStateStore
+import com.veil.vault.data.repository.NetworkGuardianRepositoryImpl
 import com.veil.vault.data.repository.SecuritySettingsRepositoryImpl
 import com.veil.vault.feature.authentication.AuthViewModel
 import com.veil.vault.feature.authentication.CredentialSetupScreen
@@ -30,6 +38,8 @@ import com.veil.vault.feature.authentication.MainAuthScreen
 import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
 import com.veil.vault.feature.gallery.PostWipeGalleryScreen
+import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
+import com.veil.vault.feature.networkguardian.dashboard.NetworkGuardianDashboardScreen
 import com.veil.vault.testutil.FakeTimeProvider
 import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
@@ -207,5 +217,40 @@ class VeilUiScreensTest {
         composeRule.onNodeWithText("Vault").assertDoesNotExist()
         composeRule.onNodeWithText("Wipe").assertDoesNotExist()
         composeRule.onNodeWithText("Security").assertDoesNotExist()
+    }
+
+    @Test
+    fun networkGuardianDashboard_rendersWifiBluetoothCountsAndExplicitPolicy() {
+        val fakeTime = FakeTimeProvider()
+        val guardianRepo = NetworkGuardianRepositoryImpl(Provider { db.networkGuardianDao() }, fakeTime)
+        val eventEngine = SecurityEventEngine(dagger.Lazy { guardianRepo }, fakeTime)
+        val permMgr = NetworkPermissionManager(context, eventEngine)
+        val guardianVm = NetworkGuardianViewModel(
+            permissionRepository = permMgr,
+            wifiRepository = WifiIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            bluetoothRepository = BluetoothIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            guardianRepository = guardianRepo,
+            routerAdapter = AndroidRouterIntegrationAdapter(),
+            companionHelper = CompanionDeviceAssociationHelper(context),
+            systemDialogGuard = SystemDialogInFlightGuard(fakeTime)
+        )
+        composeRule.setContent {
+            VeilTheme {
+                NetworkGuardianDashboardScreen(
+                    viewModel = guardianVm,
+                    onBack = {},
+                    onOpenWifi = {},
+                    onOpenBluetooth = {},
+                    onOpenDeviceSelection = {},
+                    onOpenSecurityEvents = {},
+                    onOpenApprovedCryptoPeers = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("VEIL Network Guardian").assertIsDisplayed()
+        composeRule.onNodeWithText("Explicit User Trust Policy").assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi Intelligence").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Open Wi-Fi Guardian").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Bluetooth Intelligence").performScrollTo().assertIsDisplayed()
     }
 }

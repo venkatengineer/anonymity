@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.veil.vault.core.security.SecurityAuditLogger
+import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.domain.repository.BrowserSessionManager
@@ -29,6 +30,7 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
     @Inject lateinit var settingsRepository: SecuritySettingsRepository
     @Inject lateinit var motionDetectionManager: MotionDetectionManager
     @Inject lateinit var wipeManager: WipeManager
+    @Inject lateinit var systemDialogGuard: SystemDialogInFlightGuard
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -59,6 +61,7 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
     }
 
     override fun onStart(owner: LifecycleOwner) {
+        systemDialogGuard.clear()
         sessionManager.onAppForegrounded()
         appScope.launch {
             if (wipeManager.isWipePending()) {
@@ -71,13 +74,17 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
             }
             val settings = settingsRepository.getSettings()
             if (settings.motionLockEnabled) {
-                motionDetectionManager.startMonitoring()
+                motionDetectionManager.startMonitoring(forceEnable = true)
             }
         }
     }
 
     override fun onStop(owner: LifecycleOwner) {
         motionDetectionManager.stopMonitoring()
+        if (systemDialogGuard.shouldDeferBackgroundLock()) {
+            SecurityAuditLogger.event("Lifecycle", "Deferred background lock during OS consent dialog")
+            return
+        }
         // Synchronously invalidate active private UI and return state to DECOY_GAME cover
         appStateController.onAppBackgrounded()
         appScope.launch {

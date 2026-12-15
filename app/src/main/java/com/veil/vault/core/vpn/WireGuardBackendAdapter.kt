@@ -12,10 +12,15 @@ import java.io.StringReader
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class VpnBackendStats(val rxBytes: Long, val txBytes: Long)
+data class VpnBackendStats(
+    val rxBytes: Long,
+    val txBytes: Long,
+    val latestHandshakeEpochMs: Long = 0L
+)
 
 interface VpnBackendAdapter {
     fun preparePermission(): Intent?
+    fun setAlwaysOnCallback(callback: () -> Unit)
     fun setState(tunnel: Tunnel, state: Tunnel.State, wgQuickConfig: String?): Tunnel.State
     fun getState(tunnel: Tunnel): Tunnel.State
     fun getStats(tunnel: Tunnel): VpnBackendStats
@@ -34,6 +39,10 @@ class AndroidWireGuardBackendAdapter @Inject constructor(
         return VpnService.prepare(context)
     }
 
+    override fun setAlwaysOnCallback(callback: () -> Unit) {
+        GoBackend.setAlwaysOnCallback { callback() }
+    }
+
     override fun setState(tunnel: Tunnel, state: Tunnel.State, wgQuickConfig: String?): Tunnel.State {
         val parsed: Config? = wgQuickConfig?.let {
             Config.parse(BufferedReader(StringReader(it)))
@@ -47,7 +56,18 @@ class AndroidWireGuardBackendAdapter @Inject constructor(
 
     override fun getStats(tunnel: Tunnel): VpnBackendStats {
         val stats = goBackend.getStatistics(tunnel)
-        return VpnBackendStats(rxBytes = stats.totalRx(), txBytes = stats.totalTx())
+        var latestHandshake = 0L
+        for (peerKey in stats.peers()) {
+            val peerStats = stats.peer(peerKey)
+            if (peerStats != null && peerStats.latestHandshakeEpochMillis() > latestHandshake) {
+                latestHandshake = peerStats.latestHandshakeEpochMillis()
+            }
+        }
+        return VpnBackendStats(
+            rxBytes = stats.totalRx(),
+            txBytes = stats.totalTx(),
+            latestHandshakeEpochMs = latestHandshake
+        )
     }
 
     override fun isAlwaysOn(): Boolean {

@@ -33,7 +33,8 @@ import java.util.Locale
 @Composable
 fun MotionLockSettingsScreen(
     viewModel: SecuritySettingsViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenDiagnostics: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val motionState by viewModel.motionState.collectAsStateWithLifecycle()
@@ -159,6 +160,9 @@ fun MotionLockSettingsScreen(
                             OutlinedButton(onClick = { viewModel.setMotionTestMode(false) }) {
                                 Text("Stop Sensor Test")
                             }
+                        }
+                        OutlinedButton(onClick = onOpenDiagnostics) {
+                            Text("Diagnostics")
                         }
                     }
                 }
