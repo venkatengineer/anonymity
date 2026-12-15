@@ -56,17 +56,72 @@ class GeckoBrowserSessionManager @Inject constructor(
     private var runtime: GeckoRuntime? = null
     private var ephemeralContextId: String = newEphemeralContextId()
     private val sessions = linkedMapOf<String, GeckoSession>()
+    private var suspendedTabUrls: List<String> = emptyList()
+    private var suspendedActiveIndex: Int = 0
 
     override fun startPrivateSession() {
+        resumeOrStartPrivateSession(allowResume = !_state.value.policy.clearDataOnExit)
+    }
+
+    override fun resumeOrStartPrivateSession(allowResume: Boolean) {
         if (_state.value.isActive && sessions.isNotEmpty()) return
         ephemeralContextId = newEphemeralContextId()
         ensureRuntime()
-        if (sessions.isEmpty()) {
-            createNewTab(BrowserSessionManager.DEFAULT_HOME_URL)
+
+        val canResume = allowResume && !_state.value.policy.clearDataOnExit && suspendedTabUrls.isNotEmpty()
+        if (canResume) {
+            val urlsToRestore = suspendedTabUrls
+            val activeIdx = suspendedActiveIndex.coerceIn(0, urlsToRestore.lastIndex)
+            suspendedTabUrls = emptyList()
+            suspendedActiveIndex = 0
+            val createdIds = urlsToRestore.map { url -> createNewTab(url) }
+            val targetId = createdIds.getOrNull(activeIdx) ?: createdIds.lastOrNull()
+            _state.value = _state.value.copy(
+                isActive = true,
+                hasSuspendedResumableSession = false,
+                activeTabId = targetId
+            )
+            SecurityAuditLogger.event("Browser", "Resumed permitted browser navigation state after reauth")
         } else {
-            _state.value = _state.value.copy(isActive = true)
+            suspendedTabUrls = emptyList()
+            suspendedActiveIndex = 0
+            if (sessions.isEmpty()) {
+                createNewTab(BrowserSessionManager.DEFAULT_HOME_URL)
+            } else {
+                _state.value = _state.value.copy(isActive = true, hasSuspendedResumableSession = false)
+            }
+            SecurityAuditLogger.event("Browser", "Private GeckoView session started")
         }
-        SecurityAuditLogger.event("Browser", "Private GeckoView session started")
+    }
+
+    override suspend fun suspendSessionOnBackground(autoClearOnExit: Boolean) {
+        if (autoClearOnExit || _state.value.policy.clearDataOnExit) {
+            suspendedTabUrls = emptyList()
+            suspendedActiveIndex = 0
+            terminateSessionAndClearData()
+            return
+        }
+
+        // Preserve ONLY permitted navigation URLs (never cookies, cache, or plaintext content)
+        val policy = _state.value.policy
+        val currentTabs = _state.value.tabs
+        val permittedUrls = currentTabs.mapNotNull { tab ->
+            val u = tab.currentUrl
+            if (BrowserUrlSanitizer.isNavigationAllowed(u, policy.httpsOnly)) u else null
+        }
+        val activeIdx = currentTabs.indexOfFirst { it.tabId == _state.value.activeTabId }.coerceAtLeast(0)
+
+        closeLiveSessionsOnly()
+        clearBrowserDiskArtifacts()
+        suspendedTabUrls = permittedUrls
+        suspendedActiveIndex = activeIdx
+        ephemeralContextId = newEphemeralContextId()
+        _state.value = BrowserSessionSnapshot(
+            isActive = false,
+            hasSuspendedResumableSession = permittedUrls.isNotEmpty(),
+            policy = policy
+        )
+        SecurityAuditLogger.event("Browser", "Suspended browser session on background (urls=${permittedUrls.size})")
     }
 
     fun getActiveGeckoSession(): GeckoSession? {
@@ -188,27 +243,38 @@ class GeckoBrowserSessionManager @Inject constructor(
     }
 
     override suspend fun terminateSessionAndClearData() {
-        val activeSessions = sessions.values.toList()
-        sessions.clear()
-        scope.launch {
-            activeSessions.forEach { session ->
-                try {
-                    session.stop()
-                    session.close()
-                } catch (_: Exception) {
-                }
-            }
-            try {
-                runtime?.storageController?.clearDataForSessionContext(ephemeralContextId)
-                runtime?.storageController?.clearData(StorageController.ClearFlags.ALL)
-            } catch (_: Exception) {
-            }
-        }.join()
-
+        suspendedTabUrls = emptyList()
+        suspendedActiveIndex = 0
+        closeLiveSessionsOnly()
         clearBrowserDiskArtifacts()
         ephemeralContextId = newEphemeralContextId()
-        _state.value = BrowserSessionSnapshot(policy = _state.value.policy)
+        _state.value = BrowserSessionSnapshot(
+            isActive = false,
+            hasSuspendedResumableSession = false,
+            policy = _state.value.policy
+        )
         SecurityAuditLogger.event("Browser", "Private browser session terminated and data cleared")
+    }
+
+    private suspend fun closeLiveSessionsOnly() {
+        val activeSessions = sessions.values.toList()
+        sessions.clear()
+        if (activeSessions.isNotEmpty() || runtime != null) {
+            scope.launch {
+                activeSessions.forEach { session ->
+                    try {
+                        session.stop()
+                        session.close()
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    runtime?.storageController?.clearDataForSessionContext(ephemeralContextId)
+                    runtime?.storageController?.clearData(StorageController.ClearFlags.ALL)
+                } catch (_: Exception) {
+                }
+            }.join()
+        }
     }
 
     fun clearBrowserDiskArtifacts() {

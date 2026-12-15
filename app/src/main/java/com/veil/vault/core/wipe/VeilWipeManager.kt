@@ -81,15 +81,17 @@ class VeilWipeManager(
 
     private val wipeMutex = Mutex()
     private val _status = MutableStateFlow<WipeStatus>(
-        if (wipeStateStore.isWipePending()) {
-            WipeStatus.InProgress(wipeStateStore.currentStage())
-        } else {
-            WipeStatus.Idle
+        when {
+            wipeStateStore.isWipePending() -> WipeStatus.InProgress(wipeStateStore.currentStage())
+            wipeStateStore.isPostWipeGalleryActive() -> WipeStatus.CompletedReset(verifiedClean = true)
+            else -> WipeStatus.Idle
         }
     )
     override val status: StateFlow<WipeStatus> = _status.asStateFlow()
 
     override fun isWipePending(): Boolean = wipeStateStore.isWipePending()
+
+    override fun isPostWipeGalleryActive(): Boolean = wipeStateStore.isPostWipeGalleryActive()
 
     override suspend fun executeEmergencyWipe(): WipeStatus = wipeMutex.withLock {
         runDurableWipeInternal()
@@ -159,8 +161,8 @@ class VeilWipeManager(
         val remaining = verifyCleanup()
         if (remaining.isEmpty()) {
             advanceStage(WipeStage.VERIFIED_COMPLETE)
-            // Stage 12: Reset application state cleanly to initial first-run setup
-            wipeStateStore.clearMarker()
+            // Transition to persistent post-wipe neutral gallery state (zero sensitive data)
+            wipeStateStore.persistStage(WipeStage.POST_WIPE_GALLERY)
             val done = WipeStatus.CompletedReset(verifiedClean = true)
             _status.value = done
             SecurityAuditLogger.event("Wipe", "Emergency application-data wipe verified complete")

@@ -18,6 +18,10 @@ data class MotionMonitorSnapshot(
     val status: MotionSensorStatus = MotionSensorStatus.DISABLED,
     val hasAccelerometer: Boolean = false,
     val hasGyroscope: Boolean = false,
+    val liveExcessG: Float = 0f,
+    val liveAngularVelocity: Float = 0f,
+    val testModeActive: Boolean = false,
+    val lastTestTriggered: Boolean = false,
     val lastTriggerEpochMs: Long? = null,
     val triggerCount: Int = 0
 )
@@ -25,6 +29,8 @@ data class MotionMonitorSnapshot(
 interface MotionDetectionManager {
     val state: StateFlow<MotionMonitorSnapshot>
     fun refreshSensorAvailability()
-    fun startMonitoring()
+    fun startMonitoring(forceEnable: Boolean = false)
     fun stopMonitoring()
+    fun setTestMode(enabled: Boolean)
+    fun resetTestTriggerFlag()
 }

@@ -17,6 +17,9 @@ import com.veil.vault.core.network.DeviceChallengeAuthenticator
 import com.veil.vault.core.session.LaunchRoute
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VaultSessionState
+import com.veil.vault.core.session.VeilAppState
+import com.veil.vault.core.session.VeilAppStateController
+import com.veil.vault.core.wipe.WipeStateStore
 import com.veil.vault.core.vpn.WireGuardConfigValidator
 import com.veil.vault.core.vpn.WireGuardVpnManager
 import com.veil.vault.data.repository.ApprovedDeviceRepositoryImpl
@@ -260,39 +263,47 @@ class Phase2PrivacyModulesTest {
             ).isFalse()
         }
 
-        // Single isolated bump must NOT trigger (minSamples = 2 for MEDIUM)
+        // Gentle table placement (single brief bump) must NOT trigger
         assertThat(
-            detector.onAccelerometerSample(0f, 35f, 0f, 2000L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 23f, 0f, 2000L, MotionSensitivity.MEDIUM)
         ).isFalse()
 
-        // Second spike outside window must NOT trigger
+        // Second spike outside 550ms window must NOT trigger
         assertThat(
-            detector.onAccelerometerSample(0f, 35f, 0f, 2700L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 23f, 0f, 2700L, MotionSensitivity.MEDIUM)
         ).isFalse()
 
-        // Sustained rapid spike within 500ms window triggers lock
+        // Sustained rapid snatch/shake within 550ms window triggers lock (calibrated 1.25g excess = ~22.1 m/s^2)
         assertThat(
-            detector.onAccelerometerSample(0f, 35f, 0f, 2900L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 23f, 0f, 2900L, MotionSensitivity.MEDIUM)
         ).isTrue()
 
         // Cooldown suppresses immediate re-trigger
         assertThat(
-            detector.onAccelerometerSample(0f, 40f, 0f, 3100L, MotionSensitivity.MEDIUM)
+            detector.onAccelerometerSample(0f, 35f, 0f, 3100L, MotionSensitivity.MEDIUM)
         ).isFalse()
 
-        // Verify EmergencyLockManager revokes Vault and App sessions without wiping
+        // Verify EmergencyLockManager revokes Vault and App sessions and returns state to DECOY_GAME without wiping
         val settingsRepo = SecuritySettingsRepositoryImpl(Provider { db.securityConfigDao() }, sessionManager)
+        val wipeStore = WipeStateStore(context).apply { clearMarker() }
+        val stateController = VeilAppStateController(sessionManager, wipeStore).apply {
+            resolveInitialState(isSetupComplete = true)
+        }
         val emergencyLock = VeilEmergencyLockManager(
-            sessionManager = sessionManager,
+            appStateController = stateController,
             browserSessionManager = GeckoBrowserSessionManager(context),
             settingsRepository = settingsRepo
         )
-        sessionManager.startAppSession(LaunchRoute.BROWSER)
+        val appTok = sessionManager.startAppSession(LaunchRoute.BROWSER)
+        stateController.onBrowserAuthenticated(appTok)
         val cap = sessionManager.unlockVault(aes.generateRandomKey256(), 120L)
+        stateController.onVaultUnlocked(cap)
 
         emergencyLock.triggerEmergencyLock("motion_test")
         assertThat(cap.isRevoked).isTrue()
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
         assertThat(sessionManager.isAppSessionValid()).isFalse()
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.DECOY_GAME)
+        assertThat(wipeStore.isWipePending()).isFalse()
     }
 }

@@ -13,6 +13,7 @@ import com.veil.vault.core.crypto.MemoryCleaner
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VaultLockedException
 import com.veil.vault.core.session.VaultSessionState
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.domain.model.VaultNoteDetail
 import com.veil.vault.domain.model.VaultNoteSummary
 import com.veil.vault.domain.model.VaultPhotoSummary
@@ -48,6 +49,7 @@ class VaultViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val authManager: AuthManager,
     private val sessionManager: SessionManager,
+    private val appStateController: VeilAppStateController,
     private val vaultRepository: VaultRepository
 ) : ViewModel() {
 
@@ -85,6 +87,7 @@ class VaultViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
             when (val result = authManager.unlockVault(password)) {
                 is AuthResult.VaultUnlocked -> {
+                    appStateController.onVaultUnlocked(result.capability)
                     _uiState.value = _uiState.value.copy(
                         isUnlocked = true,
                         isBusy = false,
@@ -119,7 +122,7 @@ class VaultViewModel @Inject constructor(
 
     fun lockVault() {
         clearAllDecryptedMemory()
-        sessionManager.lockVault("user_locked_vault")
+        appStateController.onVaultLocked("user_locked_vault")
     }
 
     fun refreshVaultData() {

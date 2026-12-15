@@ -20,13 +20,16 @@ import com.veil.vault.core.database.VeilDatabase
 import com.veil.vault.core.database.entities.CredentialType
 import com.veil.vault.core.decoy.DecoyGameEngine
 import com.veil.vault.core.session.SessionManager
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.core.wipe.WipeStateStore
+import com.veil.vault.data.repository.SecuritySettingsRepositoryImpl
 import com.veil.vault.feature.authentication.AuthViewModel
 import com.veil.vault.feature.authentication.CredentialSetupScreen
 import com.veil.vault.feature.authentication.InitialSetupScreen
 import com.veil.vault.feature.authentication.MainAuthScreen
 import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
+import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.testutil.FakeTimeProvider
 import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
@@ -84,14 +87,19 @@ class VeilUiScreensTest {
                 com.veil.vault.domain.repository.WipeStatus.Idle
             )
             override fun isWipePending(): Boolean = false
+            override fun isPostWipeGalleryActive(): Boolean = false
             override suspend fun executeEmergencyWipe() = com.veil.vault.domain.repository.WipeStatus.Idle
             override suspend fun resumeWipeIfPending() = com.veil.vault.domain.repository.WipeStatus.Idle
             override fun acknowledgeWipeCompletion() = Unit
         }
+        val settingsRepo = SecuritySettingsRepositoryImpl(Provider { db.securityConfigDao() }, sessionManager)
+        val stateController = VeilAppStateController(sessionManager, wipeStore)
         authViewModel = AuthViewModel(
             authManager = authManager,
             wipeManager = noopWipeManager,
-            browserSessionManager = GeckoBrowserSessionManager(context)
+            browserSessionManager = GeckoBrowserSessionManager(context),
+            settingsRepository = settingsRepo,
+            appStateController = stateController
         )
         decoyViewModel = DecoyGameViewModel(DecoyGameEngine(context), sessionManager)
     }
@@ -184,5 +192,20 @@ class VeilUiScreensTest {
         // 3rd tap opens the PIN pad
         composeRule.onNodeWithContentDescription("Puzzle mode").performClick()
         assertThat(secretAuthOpenedCount).isEqualTo(1)
+    }
+
+    @Test
+    fun postWipeGalleryScreen_displaysNeutralBundledPhotosWithoutVaultOrWipeMessages() {
+        composeRule.setContent {
+            VeilTheme {
+                PostWipeGalleryScreen()
+            }
+        }
+        composeRule.onNodeWithText("Photos").assertIsDisplayed()
+        composeRule.onNodeWithText("Mountain Sunset").assertIsDisplayed()
+        composeRule.onNodeWithText("Coastal Horizon").assertIsDisplayed()
+        composeRule.onNodeWithText("Vault").assertDoesNotExist()
+        composeRule.onNodeWithText("Wipe").assertDoesNotExist()
+        composeRule.onNodeWithText("Security").assertDoesNotExist()
     }
 }

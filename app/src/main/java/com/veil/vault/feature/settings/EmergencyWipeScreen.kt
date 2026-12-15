@@ -1,6 +1,7 @@
 package com.veil.vault.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,8 +28,7 @@ import com.veil.vault.ui.components.VeilTopBar
 fun EmergencyWipeScreen(
     viewModel: SecuritySettingsViewModel,
     autoTriggeredByWipeCredential: Boolean,
-    onBack: (() -> Unit)?,
-    onResetToInitialSetup: () -> Unit
+    onBack: (() -> Unit)?
 ) {
     val status by viewModel.wipeStatus.collectAsStateWithLifecycle()
 
@@ -37,6 +38,20 @@ fun EmergencyWipeScreen(
         } else {
             viewModel.resumeWipeIfPending()
         }
+    }
+
+    // When invoked automatically via WIPE credential, show only a neutral spinner
+    // while cleanup executes (never a "deleting secret vault" message) and wait
+    // until WipeStatus.CompletedReset(verifiedClean=true) advances VeilAppStateController
+    // to POST_WIPE_GALLERY.
+    if (autoTriggeredByWipeCredential && status !is WipeStatus.FailedVerification) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
+        return
     }
 
     Scaffold(
@@ -68,7 +83,7 @@ fun EmergencyWipeScreen(
             when (val s = status) {
                 WipeStatus.Idle -> {
                     Text(
-                        text = "Confirm to permanently erase all VEIL-owned persistent data and reset to first-run setup.",
+                        text = "Confirm to permanently erase all VEIL-owned persistent data.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Button(
@@ -86,27 +101,14 @@ fun EmergencyWipeScreen(
                 }
                 is WipeStatus.InProgress -> {
                     CircularProgressIndicator()
-                    Text(
-                        text = "Wiping VEIL data (durable stage: ${s.stage.name})...",
-                        style = MaterialTheme.typography.titleMedium
-                    )
                 }
                 is WipeStatus.CompletedReset -> {
-                    Text(
-                        text = "All VEIL cryptographic keys and persistent data have been erased and verified clean.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Button(
-                        onClick = { viewModel.acknowledgeWipeReset(onResetToInitialSetup) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Continue to Fresh Setup")
-                    }
+                    // VeilAppStateController immediately routes to PostWipeGalleryScreen
+                    CircularProgressIndicator()
                 }
                 is WipeStatus.FailedVerification -> {
                     Text(
-                        text = "Cleanup incomplete (${s.remainingArtifacts.joinToString()}). Retry wipe immediately.",
+                        text = "Cleanup incomplete (${s.remainingArtifacts.joinToString()}). Retry immediately.",
                         color = MaterialTheme.colorScheme.error
                     )
                     Button(
@@ -114,7 +116,7 @@ fun EmergencyWipeScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Retry Wipe Verification")
+                        Text("Retry Cleanup")
                     }
                 }
             }

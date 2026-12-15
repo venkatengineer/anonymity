@@ -125,7 +125,7 @@ fun PrivateBrowserScreen(
                 IconButton(onClick = { viewModel.reload() }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Reload")
                 }
-                IconButton(onClick = { viewModel.terminateAndLock(onSessionEnded) }) {
+                IconButton(onClick = { viewModel.terminateAndLock(); onSessionEnded() }) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
                         contentDescription = "End private session and wipe browser data",

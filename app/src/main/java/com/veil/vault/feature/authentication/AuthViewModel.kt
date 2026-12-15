@@ -8,8 +8,11 @@ import com.veil.vault.core.authentication.CredentialRegistrationResult
 import com.veil.vault.core.authentication.CredentialSetupStatus
 import com.veil.vault.core.database.entities.CredentialType
 import com.veil.vault.core.session.LaunchRoute
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.domain.repository.BrowserSessionManager
+import com.veil.vault.domain.repository.SecuritySettingsRepository
 import com.veil.vault.domain.repository.WipeManager
+import com.veil.vault.domain.repository.WipeStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -35,6 +38,7 @@ sealed class AuthNavigationEvent {
     data object ToDecoyGame : AuthNavigationEvent()
     data object ToVaultHome : AuthNavigationEvent()
     data object ToEmergencyWipe : AuthNavigationEvent()
+    data object ToPostWipeGallery : AuthNavigationEvent()
     data object ToMainAuth : AuthNavigationEvent()
 }
 
@@ -42,7 +46,9 @@ sealed class AuthNavigationEvent {
 class AuthViewModel @Inject constructor(
     private val authManager: AuthManager,
     private val wipeManager: WipeManager,
-    private val browserSessionManager: BrowserSessionManager
+    private val browserSessionManager: BrowserSessionManager,
+    private val settingsRepository: SecuritySettingsRepository,
+    private val appStateController: VeilAppStateController
 ) : ViewModel() {
 
     val setupStatus: StateFlow<CredentialSetupStatus> = authManager.observeSetupStatus()
@@ -77,7 +83,6 @@ class AuthViewModel @Inject constructor(
                 CredentialType.VAULT to vaultPassword
             )
 
-            // Validate distinct 4-digit numeric PINs before writing
             for ((_, pwd) in entries) {
                 if (pwd.size != AuthManager.PIN_LENGTH || !pwd.all { it in '0'..'9' }) {
                     entries.forEach { it.second.fill('\u0000') }
@@ -126,6 +131,7 @@ class AuthViewModel @Inject constructor(
                         return@launch
                     }
                     CredentialRegistrationResult.WipeInProgress -> {
+                        appStateController.onWipeTriggered()
                         _uiState.value = _uiState.value.copy(isBusy = false, isWipePending = true)
                         _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
                         return@launch
@@ -134,6 +140,7 @@ class AuthViewModel @Inject constructor(
                 }
             }
 
+            appStateController.onSetupCompleted()
             _uiState.value = _uiState.value.copy(isBusy = false, errorMessage = null)
             _navigationEvents.tryEmit(AuthNavigationEvent.ToDecoyGame)
         }
@@ -151,19 +158,31 @@ class AuthViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(isBusy = false, throttleSecondsRemaining = 0L)
                     when (result.route) {
                         LaunchRoute.BROWSER -> {
-                            browserSessionManager.startPrivateSession()
+                            val settings = settingsRepository.getSettings()
+                            browserSessionManager.resumeOrStartPrivateSession(
+                                allowResume = !settings.browserAutoClearOnExit
+                            )
+                            appStateController.onBrowserAuthenticated(result.token)
                             _navigationEvents.tryEmit(AuthNavigationEvent.ToBrowser)
                         }
                         LaunchRoute.GAME -> {
+                            appStateController.onGameAuthenticated(result.token)
                             _navigationEvents.tryEmit(AuthNavigationEvent.ToDecoyGame)
                         }
                         LaunchRoute.WIPE_REQUESTED -> {
+                            appStateController.onWipeTriggered()
                             _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
+                            val wipeResult = wipeManager.executeEmergencyWipe()
+                            if (wipeResult is WipeStatus.CompletedReset && wipeResult.verifiedClean) {
+                                appStateController.onWipeVerifiedClean()
+                                _navigationEvents.tryEmit(AuthNavigationEvent.ToPostWipeGallery)
+                            }
                         }
                     }
                 }
                 is AuthResult.VaultUnlocked -> {
                     _uiState.value = _uiState.value.copy(isBusy = false, throttleSecondsRemaining = 0L)
+                    appStateController.onVaultUnlocked(result.capability)
                     _navigationEvents.tryEmit(AuthNavigationEvent.ToVaultHome)
                 }
                 AuthResult.InvalidCredentials -> {
@@ -181,56 +200,10 @@ class AuthViewModel @Inject constructor(
                     startThrottleCountdown(result.remainingSeconds)
                 }
                 AuthResult.WipeInProgress -> {
+                    appStateController.onWipeTriggered()
                     _uiState.value = _uiState.value.copy(isBusy = false, isWipePending = true)
                     _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
                 }
-            }
-        }
-    }
-
-    fun submitLaunchPassword(password: CharArray) {
-        if (password.isEmpty()) {
-            _uiState.value = _uiState.value.copy(errorMessage = "Enter a password.")
-            return
-        }
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
-            when (val result = authManager.authenticateLaunch(password)) {
-                is AuthResult.LaunchAuthenticated -> {
-                    _uiState.value = _uiState.value.copy(isBusy = false, throttleSecondsRemaining = 0L)
-                    when (result.route) {
-                        LaunchRoute.BROWSER -> {
-                            browserSessionManager.startPrivateSession()
-                            _navigationEvents.tryEmit(AuthNavigationEvent.ToBrowser)
-                        }
-                        LaunchRoute.GAME -> {
-                            _navigationEvents.tryEmit(AuthNavigationEvent.ToDecoyGame)
-                        }
-                        LaunchRoute.WIPE_REQUESTED -> {
-                            _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
-                        }
-                    }
-                }
-                AuthResult.InvalidCredentials -> {
-                    // Generic message: never hints which credential exists
-                    _uiState.value = _uiState.value.copy(
-                        isBusy = false,
-                        errorMessage = "Authentication failed."
-                    )
-                }
-                is AuthResult.Throttled -> {
-                    _uiState.value = _uiState.value.copy(
-                        isBusy = false,
-                        throttleSecondsRemaining = result.remainingSeconds,
-                        errorMessage = "Too many attempts. Try again in ${result.remainingSeconds}s."
-                    )
-                    startThrottleCountdown(result.remainingSeconds)
-                }
-                AuthResult.WipeInProgress -> {
-                    _uiState.value = _uiState.value.copy(isBusy = false, isWipePending = true)
-                    _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
-                }
-                is AuthResult.VaultUnlocked -> Unit
             }
         }
     }

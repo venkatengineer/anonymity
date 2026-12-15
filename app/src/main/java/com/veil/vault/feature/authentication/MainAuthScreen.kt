@@ -32,10 +32,11 @@ import com.veil.vault.ui.components.VeilTopBar
 @Composable
 fun MainAuthScreen(
     viewModel: AuthViewModel,
-    onAuthenticatedBrowser: () -> Unit,
-    onAuthenticatedGame: () -> Unit,
-    onAuthenticatedVault: () -> Unit,
-    onAuthenticatedWipe: () -> Unit,
+    onAuthenticatedBrowser: () -> Unit = {},
+    onAuthenticatedGame: () -> Unit = {},
+    onAuthenticatedVault: () -> Unit = {},
+    onAuthenticatedWipe: () -> Unit = {},
+    onPostWipeGallery: () -> Unit = {},
     onBackToGame: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -49,6 +50,7 @@ fun MainAuthScreen(
                 AuthNavigationEvent.ToDecoyGame -> onAuthenticatedGame()
                 AuthNavigationEvent.ToVaultHome -> onAuthenticatedVault()
                 AuthNavigationEvent.ToEmergencyWipe -> onAuthenticatedWipe()
+                AuthNavigationEvent.ToPostWipeGallery -> onPostWipeGallery()
                 AuthNavigationEvent.ToMainAuth -> Unit
             }
         }

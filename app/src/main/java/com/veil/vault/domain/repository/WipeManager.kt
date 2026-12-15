@@ -14,6 +14,7 @@ interface WipeManager {
     val status: StateFlow<WipeStatus>
 
     fun isWipePending(): Boolean
+    fun isPostWipeGalleryActive(): Boolean
     suspend fun executeEmergencyWipe(): WipeStatus
     suspend fun resumeWipeIfPending(): WipeStatus
     fun acknowledgeWipeCompletion()

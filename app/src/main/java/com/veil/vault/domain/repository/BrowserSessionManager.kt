@@ -28,6 +28,7 @@ data class BrowserPolicy(
 
 data class BrowserSessionSnapshot(
     val isActive: Boolean = false,
+    val hasSuspendedResumableSession: Boolean = false,
     val tabs: List<BrowserTabSummary> = emptyList(),
     val activeTabId: String? = null,
     val policy: BrowserPolicy = BrowserPolicy(),
@@ -39,6 +40,8 @@ interface BrowserSessionManager {
     val state: StateFlow<BrowserSessionSnapshot>
 
     fun startPrivateSession()
+    fun resumeOrStartPrivateSession(allowResume: Boolean)
+    suspend fun suspendSessionOnBackground(autoClearOnExit: Boolean)
     fun createNewTab(initialUrl: String = DEFAULT_HOME_URL): String
     fun selectTab(tabId: String)
     fun closeTab(tabId: String)

@@ -85,7 +85,7 @@ fun BrowserSettingsScreen(
             )
 
             Button(
-                onClick = { viewModel.terminateAndLock(onSessionEnded) },
+                onClick = { viewModel.terminateAndLock(); onSessionEnded() },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth()
             ) {

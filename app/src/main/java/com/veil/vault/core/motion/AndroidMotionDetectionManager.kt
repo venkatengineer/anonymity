@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
 import com.veil.vault.core.security.SecurityAuditLogger
 import com.veil.vault.core.security.TimeProvider
 import com.veil.vault.domain.model.MotionSensitivity
@@ -14,6 +16,7 @@ import com.veil.vault.domain.repository.MotionMonitorSnapshot
 import com.veil.vault.domain.repository.MotionSensorStatus
 import com.veil.vault.domain.repository.SecuritySettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +35,8 @@ class AndroidMotionDetectionManager @Inject constructor(
     private val timeProvider: TimeProvider
 ) : MotionDetectionManager, SensorEventListener {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private val detector = MotionDetector()
 
     private val _state = MutableStateFlow(MotionMonitorSnapshot())
@@ -47,8 +51,19 @@ class AndroidMotionDetectionManager @Inject constructor(
     @Volatile
     private var isRegistered: Boolean = false
 
+    @Volatile
+    private var testModeActive: Boolean = false
+
     private val sensorManager: SensorManager?
         get() = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+
+    private val mainHandler: Handler? by lazy {
+        try {
+            Handler(Looper.getMainLooper())
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     init {
         refreshSensorAvailability()
@@ -57,9 +72,9 @@ class AndroidMotionDetectionManager @Inject constructor(
                 currentSensitivity = settings.motionSensitivity
                 val wasEnabled = isEnabledInSettings
                 isEnabledInSettings = settings.motionLockEnabled
-                if (settings.motionLockEnabled && !wasEnabled) {
-                    startMonitoring()
-                } else if (!settings.motionLockEnabled && wasEnabled) {
+                if (settings.motionLockEnabled && (!wasEnabled || !isRegistered)) {
+                    startMonitoring(forceEnable = true)
+                } else if (!settings.motionLockEnabled && (wasEnabled || isRegistered) && !testModeActive) {
                     stopMonitoring()
                 }
             }
@@ -82,8 +97,11 @@ class AndroidMotionDetectionManager @Inject constructor(
     }
 
     @Synchronized
-    override fun startMonitoring() {
-        if (!isEnabledInSettings) {
+    override fun startMonitoring(forceEnable: Boolean) {
+        if (forceEnable) {
+            isEnabledInSettings = true
+        }
+        if (!isEnabledInSettings && !testModeActive) {
             stopMonitoring()
             return
         }
@@ -100,15 +118,25 @@ class AndroidMotionDetectionManager @Inject constructor(
         }
         if (!isRegistered) {
             detector.reset()
-            accel?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-            gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-            isRegistered = true
+            val handler = mainHandler
+            val accelOk = accel?.let {
+                if (handler != null) sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler)
+                else sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            } ?: false
+            val gyroOk = gyro?.let {
+                if (handler != null) sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler)
+                else sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            } ?: false
+
+            isRegistered = accelOk || gyroOk
             _state.value = _state.value.copy(
-                status = MotionSensorStatus.MONITORING,
+                status = if (isRegistered) MotionSensorStatus.MONITORING else MotionSensorStatus.SENSOR_UNAVAILABLE,
                 hasAccelerometer = accel != null,
                 hasGyroscope = gyro != null
             )
-            SecurityAuditLogger.event("MotionLock", "Motion sensor monitoring started")
+            if (isRegistered) {
+                SecurityAuditLogger.event("MotionLock", "Motion sensor monitoring started (accel=$accelOk, gyro=$gyroOk)")
+            }
         }
     }
 
@@ -119,11 +147,35 @@ class AndroidMotionDetectionManager @Inject constructor(
             isRegistered = false
             detector.reset()
         }
+        testModeActive = false
+        _state.value = _state.value.copy(
+            testModeActive = false,
+            liveExcessG = 0f,
+            liveAngularVelocity = 0f
+        )
         refreshSensorAvailability()
     }
 
+    @Synchronized
+    override fun setTestMode(enabled: Boolean) {
+        testModeActive = enabled
+        _state.value = _state.value.copy(
+            testModeActive = enabled,
+            lastTestTriggered = if (enabled) false else _state.value.lastTestTriggered
+        )
+        if (enabled) {
+            startMonitoring(forceEnable = false)
+        } else if (!isEnabledInSettings) {
+            stopMonitoring()
+        }
+    }
+
+    override fun resetTestTriggerFlag() {
+        _state.value = _state.value.copy(lastTestTriggered = false)
+    }
+
     override fun onSensorChanged(event: SensorEvent) {
-        if (!isEnabledInSettings) return
+        if (!isEnabledInSettings && !testModeActive) return
         val nowMs = timeProvider.elapsedRealtimeMs()
         val triggered = when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> detector.onAccelerometerSample(
@@ -143,12 +195,20 @@ class AndroidMotionDetectionManager @Inject constructor(
             else -> false
         }
 
+        _state.value = _state.value.copy(
+            liveExcessG = detector.lastExcessG,
+            liveAngularVelocity = detector.lastAngularVelocity
+        )
+
         if (triggered) {
             _state.value = _state.value.copy(
                 lastTriggerEpochMs = timeProvider.wallClockEpochMs(),
-                triggerCount = _state.value.triggerCount + 1
+                triggerCount = _state.value.triggerCount + 1,
+                lastTestTriggered = if (testModeActive) true else _state.value.lastTestTriggered
             )
-            emergencyLockManager.triggerEmergencyLock("motion_gesture_detected")
+            if (!testModeActive && isEnabledInSettings) {
+                emergencyLockManager.triggerEmergencyLock("motion_gesture_detected")
+            }
         }
     }
 

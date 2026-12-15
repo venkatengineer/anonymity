@@ -12,12 +12,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.veil.vault.core.authentication.CredentialSetupStatus
-import com.veil.vault.core.session.AppSessionState
-import com.veil.vault.core.session.SessionManager
-import com.veil.vault.core.session.VaultSessionState
-import com.veil.vault.domain.repository.EmergencyLockManager
-import com.veil.vault.domain.repository.WipeManager
+import com.veil.vault.core.session.VeilAppState
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.feature.authentication.AuthViewModel
 import com.veil.vault.feature.authentication.CredentialSetupScreen
 import com.veil.vault.feature.authentication.InitialSetupScreen
@@ -27,6 +23,7 @@ import com.veil.vault.feature.browser.BrowserViewModel
 import com.veil.vault.feature.browser.PrivateBrowserScreen
 import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
+import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.feature.network.ApprovedDevicesScreen
 import com.veil.vault.feature.network.NetworkAndDevicesViewModel
 import com.veil.vault.feature.network.NetworkSecurityScreen
@@ -44,74 +41,75 @@ import com.veil.vault.feature.vpn.VpnViewModel
 
 @Composable
 fun VeilNavGraph(
-    initialSetupStatus: CredentialSetupStatus,
-    initialWipePending: Boolean,
-    sessionManager: SessionManager,
-    emergencyLockManager: EmergencyLockManager,
-    wipeManager: WipeManager
+    initialAppState: VeilAppState,
+    appStateController: VeilAppStateController
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    val vaultSessionState by sessionManager.vaultSessionState.collectAsStateWithLifecycle()
-    val appSessionState by sessionManager.appSessionState.collectAsStateWithLifecycle()
-    var autoTriggerWipe by remember { mutableStateOf(initialWipePending) }
-
-    // After setup is complete, opening the app goes straight to the Decoy Game without a password
-    val startDestination = when {
-        initialWipePending -> VeilRoutes.EMERGENCY_WIPE
-        !initialSetupStatus.isSetupComplete -> VeilRoutes.INITIAL_SETUP
-        else -> VeilRoutes.DECOY_GAME
+    val appState by appStateController.appState.collectAsStateWithLifecycle()
+    var autoTriggerWipe by remember {
+        mutableStateOf(initialAppState == VeilAppState.WIPE_PENDING)
     }
 
-    // Immediately bounce away from protected Vault screens when Vault locks
-    LaunchedEffect(vaultSessionState, currentRoute) {
-        if (vaultSessionState is VaultSessionState.Locked &&
-            currentRoute in setOf(VeilRoutes.VAULT_HOME, VeilRoutes.VAULT_NOTES, VeilRoutes.VAULT_PHOTOS)
-        ) {
-            val target = if (appSessionState is AppSessionState.Authenticated) {
-                VeilRoutes.VAULT_UNLOCK
-            } else {
-                VeilRoutes.DECOY_GAME
+    val startDestination = when (initialAppState) {
+        VeilAppState.FIRST_RUN_SETUP -> VeilRoutes.INITIAL_SETUP
+        VeilAppState.DECOY_GAME -> VeilRoutes.DECOY_GAME
+        VeilAppState.AUTHENTICATION -> VeilRoutes.MAIN_AUTH
+        VeilAppState.PRIVATE_BROWSER -> VeilRoutes.BROWSER
+        VeilAppState.VAULT_LOCKED -> VeilRoutes.VAULT_UNLOCK
+        VeilAppState.VAULT_UNLOCKED -> VeilRoutes.VAULT_HOME
+        VeilAppState.WIPE_PENDING -> VeilRoutes.EMERGENCY_WIPE
+        VeilAppState.POST_WIPE_GALLERY -> VeilRoutes.POST_WIPE_GALLERY
+    }
+
+    // Authoritative state-to-navigation projection: prevents stale destinations or unauthorized backstacks
+    LaunchedEffect(appState, currentRoute) {
+        val allowedRoutes = when (appState) {
+            VeilAppState.FIRST_RUN_SETUP -> setOf(VeilRoutes.INITIAL_SETUP, VeilRoutes.CREDENTIAL_SETUP)
+            VeilAppState.DECOY_GAME -> setOf(VeilRoutes.DECOY_GAME)
+            VeilAppState.AUTHENTICATION -> setOf(VeilRoutes.MAIN_AUTH)
+            VeilAppState.PRIVATE_BROWSER -> setOf(
+                VeilRoutes.BROWSER,
+                VeilRoutes.BROWSER_SETTINGS,
+                VeilRoutes.VPN_DASHBOARD,
+                VeilRoutes.NETWORK_SECURITY,
+                VeilRoutes.APPROVED_DEVICES,
+                VeilRoutes.SECURITY_SETTINGS,
+                VeilRoutes.MOTION_LOCK_SETTINGS,
+                VeilRoutes.EMERGENCY_WIPE
+            )
+            VeilAppState.VAULT_LOCKED -> setOf(VeilRoutes.VAULT_UNLOCK)
+            VeilAppState.VAULT_UNLOCKED -> setOf(
+                VeilRoutes.VAULT_HOME,
+                VeilRoutes.VAULT_NOTES,
+                VeilRoutes.VAULT_PHOTOS,
+                VeilRoutes.VPN_DASHBOARD,
+                VeilRoutes.NETWORK_SECURITY,
+                VeilRoutes.APPROVED_DEVICES,
+                VeilRoutes.SECURITY_SETTINGS,
+                VeilRoutes.MOTION_LOCK_SETTINGS,
+                VeilRoutes.EMERGENCY_WIPE
+            )
+            VeilAppState.WIPE_PENDING -> setOf(VeilRoutes.EMERGENCY_WIPE)
+            VeilAppState.POST_WIPE_GALLERY -> setOf(VeilRoutes.POST_WIPE_GALLERY)
+        }
+
+        if (currentRoute != null && currentRoute !in allowedRoutes) {
+            val target = when (appState) {
+                VeilAppState.FIRST_RUN_SETUP -> VeilRoutes.INITIAL_SETUP
+                VeilAppState.DECOY_GAME -> VeilRoutes.DECOY_GAME
+                VeilAppState.AUTHENTICATION -> VeilRoutes.MAIN_AUTH
+                VeilAppState.PRIVATE_BROWSER -> VeilRoutes.BROWSER
+                VeilAppState.VAULT_LOCKED -> VeilRoutes.VAULT_UNLOCK
+                VeilAppState.VAULT_UNLOCKED -> VeilRoutes.VAULT_HOME
+                VeilAppState.WIPE_PENDING -> VeilRoutes.EMERGENCY_WIPE
+                VeilAppState.POST_WIPE_GALLERY -> VeilRoutes.POST_WIPE_GALLERY
             }
             navController.navigate(target) {
                 popUpTo(0) { inclusive = true }
                 launchSingleTop = true
-            }
-        }
-    }
-
-    // Enforce AppSession / VaultSession boundary across protected Phase 1 & Phase 2 destinations
-    LaunchedEffect(appSessionState, vaultSessionState, currentRoute) {
-        val publicOrCoverRoutes = setOf(
-            VeilRoutes.INITIAL_SETUP,
-            VeilRoutes.CREDENTIAL_SETUP,
-            VeilRoutes.DECOY_GAME,
-            VeilRoutes.MAIN_AUTH,
-            VeilRoutes.EMERGENCY_WIPE
-        )
-        val hasAnyActiveAuth = appSessionState is AppSessionState.Authenticated ||
-            vaultSessionState is VaultSessionState.Unlocked
-        if (!hasAnyActiveAuth &&
-            currentRoute != null &&
-            currentRoute !in publicOrCoverRoutes
-        ) {
-            navController.navigate(VeilRoutes.DECOY_GAME) {
-                popUpTo(0) { inclusive = true }
-                launchSingleTop = true
-            }
-        }
-    }
-
-    // Enforce emergency lock events (e.g. motion-triggered emergency lock): hide sensitive UI and return to cover
-    LaunchedEffect(Unit) {
-        emergencyLockManager.lockEvents.collect {
-            if (!wipeManager.isWipePending()) {
-                navController.navigate(VeilRoutes.DECOY_GAME) {
-                    popUpTo(0) { inclusive = true }
-                    launchSingleTop = true
-                }
             }
         }
     }
@@ -132,15 +130,10 @@ fun VeilNavGraph(
                 viewModel = authVm,
                 onBack = { navController.popBackStack() },
                 onSetupComplete = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
+                    // Driven by VeilAppStateController -> DECOY_GAME
                 },
                 onEmergencyWipe = {
                     autoTriggerWipe = true
-                    navController.navigate(VeilRoutes.EMERGENCY_WIPE) {
-                        popUpTo(0) { inclusive = true }
-                    }
                 }
             )
         }
@@ -150,9 +143,7 @@ fun VeilNavGraph(
             DecoyGameScreen(
                 viewModel = decoyVm,
                 onOpenSecretAuth = {
-                    navController.navigate(VeilRoutes.MAIN_AUTH) {
-                        launchSingleTop = true
-                    }
+                    appStateController.onDecoyTripleTap()
                 }
             )
         }
@@ -161,29 +152,11 @@ fun VeilNavGraph(
             val authVm: AuthViewModel = hiltViewModel()
             MainAuthScreen(
                 viewModel = authVm,
-                onAuthenticatedBrowser = {
-                    navController.navigate(VeilRoutes.BROWSER) {
-                        popUpTo(VeilRoutes.DECOY_GAME) { inclusive = false }
-                    }
-                },
-                onAuthenticatedGame = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                },
-                onAuthenticatedVault = {
-                    navController.navigate(VeilRoutes.VAULT_HOME) {
-                        popUpTo(VeilRoutes.DECOY_GAME) { inclusive = false }
-                    }
-                },
                 onAuthenticatedWipe = {
                     autoTriggerWipe = true
-                    navController.navigate(VeilRoutes.EMERGENCY_WIPE) {
-                        popUpTo(0) { inclusive = true }
-                    }
                 },
                 onBackToGame = {
-                    navController.popBackStack(VeilRoutes.DECOY_GAME, inclusive = false)
+                    appStateController.onCancelAuthentication()
                 }
             )
         }
@@ -193,14 +166,12 @@ fun VeilNavGraph(
             PrivateBrowserScreen(
                 viewModel = browserVm,
                 onOpenBrowserSettings = { navController.navigate(VeilRoutes.BROWSER_SETTINGS) },
-                onOpenVaultUnlock = { navController.navigate(VeilRoutes.VAULT_UNLOCK) },
+                onOpenVaultUnlock = { appStateController.onRequestVaultUnlockFromBrowser() },
                 onOpenVpn = { navController.navigate(VeilRoutes.VPN_DASHBOARD) },
                 onOpenNetworkSecurity = { navController.navigate(VeilRoutes.NETWORK_SECURITY) },
                 onOpenSecuritySettings = { navController.navigate(VeilRoutes.SECURITY_SETTINGS) },
                 onSessionEnded = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
+                    // Driven by browserVm.terminateAndLock -> appStateController.onBrowserSessionEnded()
                 }
             )
         }
@@ -211,11 +182,7 @@ fun VeilNavGraph(
             BrowserSettingsScreen(
                 viewModel = browserVm,
                 onBack = { navController.popBackStack() },
-                onSessionEnded = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                onSessionEnded = { }
             )
         }
 
@@ -223,11 +190,9 @@ fun VeilNavGraph(
             val vaultVm: VaultViewModel = hiltViewModel()
             VaultUnlockScreen(
                 viewModel = vaultVm,
-                onBack = { navController.popBackStack() },
+                onBack = { appStateController.onReturnToBrowserFromVaultLocked() },
                 onVaultUnlocked = {
-                    navController.navigate(VeilRoutes.VAULT_HOME) {
-                        popUpTo(VeilRoutes.VAULT_UNLOCK) { inclusive = true }
-                    }
+                    // Driven by VeilAppStateController -> VAULT_UNLOCKED
                 }
             )
         }
@@ -240,9 +205,7 @@ fun VeilNavGraph(
                 onOpenPhotos = { navController.navigate(VeilRoutes.VAULT_PHOTOS) },
                 onOpenSecuritySettings = { navController.navigate(VeilRoutes.SECURITY_SETTINGS) },
                 onLocked = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
+                    // Driven by vaultVm.lockVault() -> appStateController.onVaultLocked()
                 }
             )
         }
@@ -252,11 +215,7 @@ fun VeilNavGraph(
             NotesScreen(
                 viewModel = vaultVm,
                 onBack = { navController.popBackStack() },
-                onLocked = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                onLocked = { }
             )
         }
 
@@ -265,11 +224,7 @@ fun VeilNavGraph(
             PhotoGalleryScreen(
                 viewModel = vaultVm,
                 onBack = { navController.popBackStack() },
-                onLocked = {
-                    navController.navigate(VeilRoutes.DECOY_GAME) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                onLocked = { }
             )
         }
 
@@ -329,14 +284,12 @@ fun VeilNavGraph(
                 autoTriggeredByWipeCredential = autoTriggerWipe,
                 onBack = if (!autoTriggerWipe) {
                     { navController.popBackStack() }
-                } else null,
-                onResetToInitialSetup = {
-                    autoTriggerWipe = false
-                    navController.navigate(VeilRoutes.INITIAL_SETUP) {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                } else null
             )
+        }
+
+        composable(VeilRoutes.POST_WIPE_GALLERY) {
+            PostWipeGalleryScreen()
         }
     }
 }

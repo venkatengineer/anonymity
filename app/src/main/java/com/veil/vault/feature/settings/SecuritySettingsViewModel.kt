@@ -6,6 +6,7 @@ import com.veil.vault.core.authentication.AuthManager
 import com.veil.vault.core.authentication.CredentialRegistrationResult
 import com.veil.vault.core.crypto.KeyHardwareBacking
 import com.veil.vault.core.crypto.KeyHierarchyManager
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.domain.model.MotionSensitivity
 import com.veil.vault.domain.model.SecuritySettings
 import com.veil.vault.domain.repository.MotionDetectionManager
@@ -28,7 +29,8 @@ class SecuritySettingsViewModel @Inject constructor(
     private val keyHierarchyManager: KeyHierarchyManager,
     private val authManager: AuthManager,
     private val motionDetectionManager: MotionDetectionManager,
-    private val wipeManager: WipeManager
+    private val wipeManager: WipeManager,
+    private val appStateController: VeilAppStateController
 ) : ViewModel() {
 
     val settings: StateFlow<SecuritySettings> = settingsRepository.observeSettings()
@@ -77,11 +79,15 @@ class SecuritySettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateMotionLock(enabled, sensitivity)
             if (enabled) {
-                motionDetectionManager.startMonitoring()
+                motionDetectionManager.startMonitoring(forceEnable = true)
             } else {
                 motionDetectionManager.stopMonitoring()
             }
         }
+    }
+
+    fun setMotionTestMode(enabled: Boolean) {
+        motionDetectionManager.setTestMode(enabled)
     }
 
     fun rotateVaultPassword(currentPwd: CharArray, newPwd: CharArray) {
@@ -100,13 +106,25 @@ class SecuritySettingsViewModel @Inject constructor(
 
     fun executeEmergencyWipe() {
         viewModelScope.launch {
-            wipeManager.executeEmergencyWipe()
+            appStateController.onWipeTriggered()
+            val result = wipeManager.executeEmergencyWipe()
+            if (result is WipeStatus.CompletedReset && result.verifiedClean) {
+                appStateController.onWipeVerifiedClean()
+            }
         }
     }
 
     fun resumeWipeIfPending() {
         viewModelScope.launch {
-            wipeManager.resumeWipeIfPending()
+            if (wipeManager.isWipePending()) {
+                appStateController.onWipeTriggered()
+            }
+            val result = wipeManager.resumeWipeIfPending()
+            if (result is WipeStatus.CompletedReset && result.verifiedClean) {
+                appStateController.onWipeVerifiedClean()
+            } else if (wipeManager.isPostWipeGalleryActive()) {
+                appStateController.onWipeVerifiedClean()
+            }
         }
     }
 

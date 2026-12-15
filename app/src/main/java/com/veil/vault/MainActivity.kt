@@ -18,9 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.veil.vault.core.authentication.AuthManager
-import com.veil.vault.core.authentication.CredentialSetupStatus
 import com.veil.vault.core.session.SessionManager
-import com.veil.vault.domain.repository.EmergencyLockManager
+import com.veil.vault.core.session.VeilAppState
+import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.domain.repository.WipeManager
 import com.veil.vault.navigation.VeilNavGraph
 import com.veil.vault.ui.theme.VeilTheme
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var authManager: AuthManager
     @Inject lateinit var sessionManager: SessionManager
-    @Inject lateinit var emergencyLockManager: EmergencyLockManager
+    @Inject lateinit var appStateController: VeilAppStateController
     @Inject lateinit var wipeManager: WipeManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,20 +50,19 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    var setupStatus by remember { mutableStateOf<CredentialSetupStatus?>(null) }
-                    var wipePending by remember { mutableStateOf(wipeManager.isWipePending()) }
+                    var resolvedInitialState by remember { mutableStateOf<VeilAppState?>(null) }
 
                     LaunchedEffect(Unit) {
-                        wipePending = wipeManager.isWipePending()
-                        setupStatus = if (wipePending) {
-                            CredentialSetupStatus(false, emptySet())
+                        val isSetupComplete = if (wipeManager.isWipePending() || wipeManager.isPostWipeGalleryActive()) {
+                            false
                         } else {
-                            authManager.getSetupStatus()
+                            authManager.getSetupStatus().isSetupComplete
                         }
+                        resolvedInitialState = appStateController.resolveInitialState(isSetupComplete)
                     }
 
-                    val resolvedSetup = setupStatus
-                    if (resolvedSetup == null) {
+                    val initial = resolvedInitialState
+                    if (initial == null) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -72,11 +71,8 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         VeilNavGraph(
-                            initialSetupStatus = resolvedSetup,
-                            initialWipePending = wipePending,
-                            sessionManager = sessionManager,
-                            emergencyLockManager = emergencyLockManager,
-                            wipeManager = wipeManager
+                            initialAppState = initial,
+                            appStateController = appStateController
                         )
                     }
                 }

@@ -27,10 +27,15 @@ class VaultPhotoContent(
     val imageBytes: ByteArray
 )
 
-enum class MotionSensitivity(val thresholdG: Float, val windowMs: Long, val minSamples: Int) {
-    LOW(thresholdG = 2.6f, windowMs = 600L, minSamples = 3),
-    MEDIUM(thresholdG = 2.0f, windowMs = 500L, minSamples = 2),
-    HIGH(thresholdG = 1.55f, windowMs = 450L, minSamples = 2);
+enum class MotionSensitivity(
+    val thresholdG: Float,
+    val gyroThresholdRadPerSec: Float,
+    val windowMs: Long,
+    val minSamples: Int
+) {
+    LOW(thresholdG = 1.75f, gyroThresholdRadPerSec = 7.5f, windowMs = 500L, minSamples = 3),
+    MEDIUM(thresholdG = 1.25f, gyroThresholdRadPerSec = 5.5f, windowMs = 550L, minSamples = 2),
+    HIGH(thresholdG = 0.85f, gyroThresholdRadPerSec = 3.8f, windowMs = 600L, minSamples = 2);
 
     companion object {
         fun fromString(raw: String): MotionSensitivity {

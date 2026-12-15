@@ -17,4 +17,5 @@ object VeilRoutes {
     const val MOTION_LOCK_SETTINGS = "motion_lock_settings"
     const val SECURITY_SETTINGS = "security_settings"
     const val EMERGENCY_WIPE = "emergency_wipe"
+    const val POST_WIPE_GALLERY = "post_wipe_gallery"
 }

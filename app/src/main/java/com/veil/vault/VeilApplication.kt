@@ -6,6 +6,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.veil.vault.core.security.SecurityAuditLogger
 import com.veil.vault.core.session.SessionManager
+import com.veil.vault.core.session.VeilAppStateController
+import com.veil.vault.domain.repository.BrowserSessionManager
 import com.veil.vault.domain.repository.MotionDetectionManager
 import com.veil.vault.domain.repository.SecuritySettingsRepository
 import com.veil.vault.domain.repository.WipeManager
@@ -22,6 +24,8 @@ import javax.inject.Inject
 class VeilApplication : Application(), DefaultLifecycleObserver {
 
     @Inject lateinit var sessionManager: SessionManager
+    @Inject lateinit var appStateController: VeilAppStateController
+    @Inject lateinit var browserSessionManager: BrowserSessionManager
     @Inject lateinit var settingsRepository: SecuritySettingsRepository
     @Inject lateinit var motionDetectionManager: MotionDetectionManager
     @Inject lateinit var wipeManager: WipeManager
@@ -35,7 +39,11 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
         // Resume any interrupted emergency wipe before allowing normal operations
         appScope.launch {
             if (wipeManager.isWipePending()) {
+                appStateController.onWipeTriggered()
                 wipeManager.resumeWipeIfPending()
+                if (wipeManager.isPostWipeGalleryActive()) {
+                    appStateController.onWipeVerifiedClean()
+                }
             }
         }
 
@@ -43,7 +51,9 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
         appScope.launch {
             while (isActive) {
                 delay(5_000L)
-                sessionManager.enforceInactivityTimeout()
+                if (sessionManager.enforceInactivityTimeout()) {
+                    appStateController.onVaultLocked("inactivity_timeout")
+                }
             }
         }
     }
@@ -52,7 +62,11 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
         sessionManager.onAppForegrounded()
         appScope.launch {
             if (wipeManager.isWipePending()) {
+                appStateController.onWipeTriggered()
                 wipeManager.resumeWipeIfPending()
+                if (wipeManager.isPostWipeGalleryActive()) {
+                    appStateController.onWipeVerifiedClean()
+                }
                 return@launch
             }
             val settings = settingsRepository.getSettings()
@@ -64,14 +78,21 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
 
     override fun onStop(owner: LifecycleOwner) {
         motionDetectionManager.stopMonitoring()
+        // Synchronously invalidate active private UI and return state to DECOY_GAME cover
+        appStateController.onAppBackgrounded()
         appScope.launch {
-            val lockOnBackground = try {
-                if (wipeManager.isWipePending()) true else settingsRepository.getSettings().vaultLockOnBackground
+            val autoClearBrowser = try {
+                if (wipeManager.isWipePending()) true else settingsRepository.getSettings().browserAutoClearOnExit
             } catch (_: Exception) {
                 true
             }
-            sessionManager.onAppBackgrounded(lockOnBackground)
-            SecurityAuditLogger.event("Lifecycle", "App moved to background (lockVault=$lockOnBackground)")
+            try {
+                if (browserSessionManager.state.value.isActive || browserSessionManager.state.value.tabs.isNotEmpty()) {
+                    browserSessionManager.suspendSessionOnBackground(autoClearBrowser)
+                }
+            } catch (_: Exception) {
+            }
+            SecurityAuditLogger.event("Lifecycle", "App moved to background; private UI invalidated (autoClearBrowser=$autoClearBrowser)")
         }
     }
 }

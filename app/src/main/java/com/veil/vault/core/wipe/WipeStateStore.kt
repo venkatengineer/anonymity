@@ -18,11 +18,13 @@ enum class WipeStage {
     VPN_DEVICE_DELETED,
     DATABASES_DELETED,
     TEMP_FILES_DELETED,
-    VERIFIED_COMPLETE
+    VERIFIED_COMPLETE,
+    POST_WIPE_GALLERY
 }
 
 /**
- * Durable out-of-database marker store for emergency wipe progress.
+ * Durable out-of-database marker store for emergency wipe progress and verified
+ * post-wipe gallery state.
  *
  * Stored outside Room/SQLCipher so that deleting the encrypted database and
  * destroying Keystore aliases mid-wipe never loses the WIPE_PENDING guard.
@@ -41,7 +43,14 @@ class WipeStateStore @Inject constructor(
     @Synchronized
     fun isWipePending(): Boolean {
         val stage = currentStage()
-        return stage != WipeStage.IDLE && stage != WipeStage.VERIFIED_COMPLETE
+        return stage != WipeStage.IDLE &&
+            stage != WipeStage.VERIFIED_COMPLETE &&
+            stage != WipeStage.POST_WIPE_GALLERY
+    }
+
+    @Synchronized
+    fun isPostWipeGalleryActive(): Boolean {
+        return currentStage() == WipeStage.POST_WIPE_GALLERY
     }
 
     @Synchronized
