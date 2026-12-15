@@ -228,4 +228,49 @@ class VeilStateControllerAndLifecycleTest {
         guard.clear()
         assertThat(guard.shouldDeferBackgroundLock()).isFalse()
     }
+
+    @Test
+    fun backNavigationTransitions_returnInsideAppInsteadOfExiting() = runTest {
+        setupAllFourPins()
+        stateController.resolveInitialState(isSetupComplete = true)
+
+        // Back from MAIN_AUTH returns to DECOY_GAME
+        stateController.onDecoyTripleTap()
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.AUTHENTICATION)
+        assertThat(stateController.onCancelAuthentication()).isTrue()
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.DECOY_GAME)
+
+        // Back from BROWSER returns to DECOY_GAME and invalidates browser app session
+        stateController.onDecoyTripleTap()
+        val browserRes = authManager.authenticatePinEntry("1111".toCharArray()) as AuthResult.LaunchAuthenticated
+        assertThat(stateController.onBrowserAuthenticated(browserRes.token)).isTrue()
+        assertThat(stateController.onReturnToDecoyFromBrowser()).isTrue()
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.DECOY_GAME)
+        assertThat(sessionManager.isAppSessionValid()).isFalse()
+
+        // Browser -> Vault Unlock -> Back returns to PRIVATE_BROWSER
+        stateController.onDecoyTripleTap()
+        val browserRes2 = authManager.authenticatePinEntry("1111".toCharArray()) as AuthResult.LaunchAuthenticated
+        stateController.onBrowserAuthenticated(browserRes2.token)
+        assertThat(stateController.onRequestVaultUnlockFromBrowser()).isTrue()
+        assertThat(stateController.onReturnToBrowserFromVaultLocked()).isTrue()
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.PRIVATE_BROWSER)
+
+        // Browser -> Vault Unlock -> Vault Unlocked -> Back locks Vault and returns to PRIVATE_BROWSER
+        stateController.onRequestVaultUnlockFromBrowser()
+        val vaultRes = authManager.authenticatePinEntry("4444".toCharArray()) as AuthResult.VaultUnlocked
+        stateController.onVaultUnlocked(vaultRes.capability)
+        assertThat(stateController.onBackFromVaultUnlocked()).isEqualTo(VeilAppState.PRIVATE_BROWSER)
+        assertThat(vaultRes.capability.isRevoked).isTrue()
+        assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
+
+        // Direct Decoy -> Vault Unlocked -> Back locks Vault and returns to DECOY_GAME
+        sessionManager.lockAllSessions("reset")
+        stateController.onAppBackgrounded()
+        stateController.onDecoyTripleTap()
+        val vaultDirect = authManager.authenticatePinEntry("4444".toCharArray()) as AuthResult.VaultUnlocked
+        stateController.onVaultUnlocked(vaultDirect.capability)
+        assertThat(stateController.onBackFromVaultUnlocked()).isEqualTo(VeilAppState.DECOY_GAME)
+        assertThat(vaultDirect.capability.isRevoked).isTrue()
+    }
 }

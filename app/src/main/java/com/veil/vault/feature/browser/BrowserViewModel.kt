@@ -57,6 +57,14 @@ class BrowserViewModel @Inject constructor(
     fun dismissDownloadAlert() = browserSessionManager.dismissDownloadAlert()
     fun clearBlockedMessage() = browserSessionManager.clearBlockedMessage()
 
+    fun exitBrowserToDecoy() {
+        viewModelScope.launch {
+            val settings = settingsRepository.getSettings()
+            browserSessionManager.suspendSessionOnBackground(autoClearOnExit = settings.browserAutoClearOnExit)
+            appStateController.onReturnToDecoyFromBrowser()
+        }
+    }
+
     fun terminateAndLock() {
         viewModelScope.launch {
             browserSessionManager.terminateSessionAndClearData()

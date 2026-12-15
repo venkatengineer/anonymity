@@ -22,6 +22,7 @@ import com.veil.vault.core.decoy.DecoyGameEngine
 import com.veil.vault.core.network.discovery.BluetoothIntelligenceEngine
 import com.veil.vault.core.network.discovery.CompanionDeviceAssociationHelper
 import com.veil.vault.core.network.discovery.WifiIntelligenceEngine
+import com.veil.vault.core.network.monitoring.RadioExposureState
 import com.veil.vault.core.network.monitoring.SecurityEventEngine
 import com.veil.vault.core.network.permissions.NetworkPermissionManager
 import com.veil.vault.core.network.security.AndroidRouterIntegrationAdapter
@@ -46,6 +47,7 @@ import com.veil.vault.feature.networkguardian.wifi.WifiGuardianScreen
 import com.veil.vault.testutil.FakeTimeProvider
 import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
+import com.veil.vault.ui.components.RadioWarningDialog
 import com.veil.vault.ui.theme.VeilTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -313,5 +315,30 @@ class VeilUiScreensTest {
         composeRule.onNodeWithText("Trust Selected (0)").assertIsDisplayed()
         composeRule.onNodeWithText("No Wi-Fi LAN devices discovered yet. Run local network discovery from Wi-Fi Guardian.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("No Bluetooth devices discovered yet. Run a scan from Bluetooth Guardian.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun radioWarningDialog_displaysWhenWifiOrBluetoothIsOnAndCanDismiss() {
+        var dismissed = false
+        assertThat(RadioExposureState(wifiEnabled = false, bluetoothEnabled = false).buildWarningMessage()).isNull()
+        assertThat(RadioExposureState(wifiEnabled = true, bluetoothEnabled = false).buildWarningMessage()).contains("Wi-Fi is turned on")
+        assertThat(RadioExposureState(wifiEnabled = false, bluetoothEnabled = true).buildWarningMessage()).contains("Bluetooth is turned on")
+
+        composeRule.setContent {
+            VeilTheme {
+                RadioWarningDialog(
+                    radioState = RadioExposureState(wifiEnabled = true, bluetoothEnabled = true),
+                    onOpenWifiSettings = {},
+                    onOpenBluetoothSettings = {},
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeRule.onNodeWithText("Connectivity Warning").assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi and Bluetooth are turned on", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Bluetooth Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Dismiss").performClick()
+        assertThat(dismissed).isTrue()
     }
 }

@@ -131,6 +131,33 @@ class VeilAppStateController @Inject constructor(
         false
     }
 
+    /**
+     * Handles pressing Android Back on Vault Home: immediately locks Vault keys/capability
+     * and returns to Private Browser if an active Browser session exists, otherwise Decoy Game.
+     */
+    fun onBackFromVaultUnlocked(): VeilAppState = synchronized(lock) {
+        sessionManager.lockVault("vault_back_navigation")
+        if (_appState.value == VeilAppState.VAULT_UNLOCKED) {
+            val next = if (sessionManager.isAppSessionValid(LaunchRoute.BROWSER)) {
+                VeilAppState.PRIVATE_BROWSER
+            } else {
+                VeilAppState.DECOY_GAME
+            }
+            _appState.value = next
+            return@synchronized next
+        }
+        _appState.value
+    }
+
+    fun onReturnToDecoyFromBrowser(): Boolean = synchronized(lock) {
+        sessionManager.lockAllSessions("browser_back_to_decoy")
+        if (_appState.value == VeilAppState.PRIVATE_BROWSER || _appState.value == VeilAppState.VAULT_LOCKED) {
+            _appState.value = VeilAppState.DECOY_GAME
+            return@synchronized true
+        }
+        false
+    }
+
     fun onBrowserSessionEnded(): Boolean = synchronized(lock) {
         sessionManager.lockAllSessions("browser_session_ended")
         if (_appState.value == VeilAppState.PRIVATE_BROWSER || _appState.value == VeilAppState.VAULT_LOCKED) {

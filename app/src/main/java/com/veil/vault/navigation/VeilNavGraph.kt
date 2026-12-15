@@ -1,5 +1,6 @@
 package com.veil.vault.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -166,6 +167,9 @@ fun VeilNavGraph(
 
         composable(VeilRoutes.MAIN_AUTH) {
             val authVm: AuthViewModel = hiltViewModel()
+            BackHandler {
+                appStateController.onCancelAuthentication()
+            }
             MainAuthScreen(
                 viewModel = authVm,
                 onAuthenticatedWipe = {
@@ -179,6 +183,15 @@ fun VeilNavGraph(
 
         composable(VeilRoutes.BROWSER) {
             val browserVm: BrowserViewModel = hiltViewModel()
+            val browserState by browserVm.state.collectAsStateWithLifecycle()
+            BackHandler {
+                val activeTab = browserState.tabs.firstOrNull { it.tabId == browserState.activeTabId }
+                if (activeTab?.canGoBack == true) {
+                    browserVm.goBack()
+                } else {
+                    browserVm.exitBrowserToDecoy()
+                }
+            }
             PrivateBrowserScreen(
                 viewModel = browserVm,
                 onOpenBrowserSettings = { navController.navigate(VeilRoutes.BROWSER_SETTINGS) },
@@ -204,6 +217,9 @@ fun VeilNavGraph(
 
         composable(VeilRoutes.VAULT_UNLOCK) {
             val vaultVm: VaultViewModel = hiltViewModel()
+            BackHandler {
+                appStateController.onReturnToBrowserFromVaultLocked()
+            }
             VaultUnlockScreen(
                 viewModel = vaultVm,
                 onBack = { appStateController.onReturnToBrowserFromVaultLocked() },
@@ -215,6 +231,9 @@ fun VeilNavGraph(
 
         composable(VeilRoutes.VAULT_HOME) {
             val vaultVm: VaultViewModel = hiltViewModel()
+            BackHandler {
+                appStateController.onBackFromVaultUnlocked()
+            }
             VaultHomeScreen(
                 viewModel = vaultVm,
                 onOpenNotes = { navController.navigate(VeilRoutes.VAULT_NOTES) },
@@ -354,6 +373,9 @@ fun VeilNavGraph(
 
         composable(VeilRoutes.EMERGENCY_WIPE) {
             val settingsVm: SecuritySettingsViewModel = hiltViewModel()
+            BackHandler(enabled = autoTriggerWipe || appState == VeilAppState.WIPE_PENDING) {
+                // Keep wipe completion active; do not exit mid-wipe.
+            }
             EmergencyWipeScreen(
                 viewModel = settingsVm,
                 autoTriggeredByWipeCredential = autoTriggerWipe,
