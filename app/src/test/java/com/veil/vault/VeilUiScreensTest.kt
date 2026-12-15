@@ -39,7 +39,10 @@ import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
 import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
+import com.veil.vault.feature.networkguardian.bluetooth.BluetoothGuardianScreen
 import com.veil.vault.feature.networkguardian.dashboard.NetworkGuardianDashboardScreen
+import com.veil.vault.feature.networkguardian.devices.DeviceSelectionScreen
+import com.veil.vault.feature.networkguardian.wifi.WifiGuardianScreen
 import com.veil.vault.testutil.FakeTimeProvider
 import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
@@ -252,5 +255,63 @@ class VeilUiScreensTest {
         composeRule.onNodeWithText("Wi-Fi Intelligence").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open Wi-Fi Guardian").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Bluetooth Intelligence").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun wifiBluetoothAndSelectionScreens_showPermissionPromptsAndEmptyStatesWithoutFakes() {
+        val fakeTime = FakeTimeProvider()
+        val guardianRepo = NetworkGuardianRepositoryImpl(Provider { db.networkGuardianDao() }, fakeTime)
+        val eventEngine = SecurityEventEngine(dagger.Lazy { guardianRepo }, fakeTime)
+        val permMgr = NetworkPermissionManager(context, eventEngine)
+        val guardianVm = NetworkGuardianViewModel(
+            permissionRepository = permMgr,
+            wifiRepository = WifiIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            bluetoothRepository = BluetoothIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            guardianRepository = guardianRepo,
+            routerAdapter = AndroidRouterIntegrationAdapter(),
+            companionHelper = CompanionDeviceAssociationHelper(context),
+            systemDialogGuard = SystemDialogInFlightGuard(fakeTime)
+        )
+
+        // Verify Wi-Fi Guardian permission banner + empty unknown/trusted states (no fabricated devices)
+        composeRule.setContent {
+            VeilTheme {
+                WifiGuardianScreen(
+                    viewModel = guardianVm,
+                    onBack = {},
+                    onOpenDeviceSelection = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Wi-Fi Permission Required").assertIsDisplayed()
+        composeRule.onNodeWithText("No unknown local devices detected in the current scan.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("No trusted LAN devices yet. Tap any unknown device to inspect and explicitly approve it.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun deviceSelectionScreen_showsEmptyStatesAndManualSelectionControls() {
+        val fakeTime = FakeTimeProvider()
+        val guardianRepo = NetworkGuardianRepositoryImpl(Provider { db.networkGuardianDao() }, fakeTime)
+        val eventEngine = SecurityEventEngine(dagger.Lazy { guardianRepo }, fakeTime)
+        val permMgr = NetworkPermissionManager(context, eventEngine)
+        val guardianVm = NetworkGuardianViewModel(
+            permissionRepository = permMgr,
+            wifiRepository = WifiIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            bluetoothRepository = BluetoothIntelligenceEngine(context, permMgr, guardianRepo, eventEngine, fakeTime, Dispatchers.Unconfined),
+            guardianRepository = guardianRepo,
+            routerAdapter = AndroidRouterIntegrationAdapter(),
+            companionHelper = CompanionDeviceAssociationHelper(context),
+            systemDialogGuard = SystemDialogInFlightGuard(fakeTime)
+        )
+
+        composeRule.setContent {
+            VeilTheme {
+                DeviceSelectionScreen(viewModel = guardianVm, onBack = {})
+            }
+        }
+        composeRule.onNodeWithText("Explicit Device Selection").assertIsDisplayed()
+        composeRule.onNodeWithText("Trust Selected (0)").assertIsDisplayed()
+        composeRule.onNodeWithText("No Wi-Fi LAN devices discovered yet. Run local network discovery from Wi-Fi Guardian.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("No Bluetooth devices discovered yet. Run a scan from Bluetooth Guardian.").performScrollTo().assertIsDisplayed()
     }
 }

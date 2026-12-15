@@ -140,6 +140,20 @@ class BluetoothIntelligenceEngine(
         }.getOrDefault(emptySet())
 
         val bonded = runCatching { adapter.bondedDevices.orEmpty() }.getOrDefault(emptySet())
+        val bondedAddrs = bonded.mapNotNull { it.address }.toSet()
+
+        // Sync any previously paired devices that have since been unpaired at the OS level
+        deviceMap.entries.forEach { (id, dev) ->
+            val addr = dev.address
+            if (addr != null && addr !in bondedAddrs) {
+                val isGattConn = addr in connectedGattAddrs
+                deviceMap[id] = dev.copy(
+                    isPairedWithAndroid = false,
+                    isConnectedToAndroid = isGattConn
+                )
+            }
+        }
+
         bonded.forEach { dev ->
             val addr = dev.address ?: return@forEach
             val id = buildBluetoothDeviceId(addr)
@@ -220,6 +234,14 @@ class BluetoothIntelligenceEngine(
                 }
 
                 override fun onScanFailed(errorCode: Int) {
+                    val errText = "BluetoothLeScanner failed with error code $errorCode."
+                    _discoveryStatus.value = _discoveryStatus.value.copy(
+                        inProgress = false,
+                        errorMessage = errText
+                    )
+                    if (!runCatching { adapter.isDiscovering }.getOrDefault(false)) {
+                        _isScanning.value = false
+                    }
                     scope.launch {
                         securityEventEngine.emit(
                             eventType = NetworkSecurityEventType.DISCOVERY_FAILED,
@@ -227,7 +249,7 @@ class BluetoothIntelligenceEngine(
                             referenceId = "ble_err_$errorCode",
                             referenceLabel = "BLE Scan Error ($errorCode)",
                             severity = SecurityEventSeverity.LOW,
-                            evidence = "BluetoothLeScanner returned error code $errorCode."
+                            evidence = errText
                         )
                     }
                 }
@@ -236,7 +258,11 @@ class BluetoothIntelligenceEngine(
             val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
-            runCatching { scanner.startScan(null, settings, callback) }
+            runCatching { scanner.startScan(null, settings, callback) }.onFailure { err ->
+                _discoveryStatus.value = _discoveryStatus.value.copy(
+                    errorMessage = err.message ?: "Unable to start BLE scanner."
+                )
+            }
         }
 
         scanTimeoutJob = scope.launch {
@@ -455,7 +481,14 @@ class BluetoothIntelligenceEngine(
     }
 
     private fun syncDevicesSnapshot() {
-        _bluetoothDevices.value = deviceMap.values.sortedWith(
+        _bluetoothDevices.value = deviceMap.entries.map { (id, dev) ->
+            val addr = dev.address
+            val trustedNow = id in trustedIdsCache
+            dev.copy(
+                isAssociatedWithVeil = (addr != null && addr in companionAssociatedAddresses) || trustedNow,
+                trustState = if (trustedNow) DeviceTrustState.TRUSTED else DeviceTrustState.UNKNOWN
+            )
+        }.sortedWith(
             compareByDescending<GuardianBluetoothDevice> { it.trustState == DeviceTrustState.TRUSTED }
                 .thenByDescending { it.isConnectedToAndroid }
                 .thenByDescending { it.isPairedWithAndroid }

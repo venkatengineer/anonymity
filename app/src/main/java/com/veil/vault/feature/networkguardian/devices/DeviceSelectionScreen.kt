@@ -112,6 +112,13 @@ fun DeviceSelectionScreen(
             }
 
             Text("Wi-Fi LAN Devices (${wifiDevices.size})", style = MaterialTheme.typography.titleMedium)
+            if (wifiDevices.isEmpty()) {
+                Text(
+                    "No Wi-Fi LAN devices discovered yet. Run local network discovery from Wi-Fi Guardian.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             wifiDevices.forEach { dev ->
                 SelectableDeviceCard(
                     label = dev.displayName,
@@ -124,6 +131,13 @@ fun DeviceSelectionScreen(
             }
 
             Text("Bluetooth Devices (${btDevices.size})", style = MaterialTheme.typography.titleMedium)
+            if (btDevices.isEmpty()) {
+                Text(
+                    "No Bluetooth devices discovered yet. Run a scan from Bluetooth Guardian.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             btDevices.forEach { dev ->
                 val badges = buildList {
                     add(dev.trustState.name)

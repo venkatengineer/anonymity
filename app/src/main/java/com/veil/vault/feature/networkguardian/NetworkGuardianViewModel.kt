@@ -71,6 +71,9 @@ class NetworkGuardianViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _wifiApScanning = MutableStateFlow(false)
+    val wifiApScanning: StateFlow<Boolean> = _wifiApScanning.asStateFlow()
+
     private val _wifiPermissionDeniedOnce = MutableStateFlow(false)
     val wifiPermissionDeniedOnce: StateFlow<Boolean> = _wifiPermissionDeniedOnce.asStateFlow()
 
@@ -123,11 +126,18 @@ class NetworkGuardianViewModel @Inject constructor(
 
     fun scanNearbyWifi() {
         viewModelScope.launch {
-            val res = wifiRepository.scanNearbyWifiNetworks()
-            _statusMessage.value = res.fold(
-                onSuccess = { "Found ${it.size} Wi-Fi access point(s)." },
-                onFailure = { it.message ?: "Wi-Fi AP scan failed." }
-            )
+            _wifiApScanning.value = true
+            try {
+                val res = wifiRepository.scanNearbyWifiNetworks()
+                _statusMessage.value = res.fold(
+                    onSuccess = {
+                        wifiRepository.discoveryStatus.value.notes ?: "Found ${it.size} Wi-Fi access point(s)."
+                    },
+                    onFailure = { it.message ?: "Wi-Fi AP scan failed." }
+                )
+            } finally {
+                _wifiApScanning.value = false
+            }
         }
     }
 

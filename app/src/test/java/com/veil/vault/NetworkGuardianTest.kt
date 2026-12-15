@@ -282,4 +282,108 @@ class NetworkGuardianTest {
 
         migDb.close()
     }
+
+    @Test
+    fun trustRegistrationPersistsAcrossAppRestartAndDeduplicates() = runTest {
+        val dbName = "veil_guardian_restart_test.db"
+        context.deleteDatabase(dbName)
+
+        // App lifecycle 1: discover, explicitly select one device, leave unknown device untrusted
+        val db1 = Room.databaseBuilder(context, VeilDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        val repo1 = NetworkGuardianRepositoryImpl(Provider { db1.networkGuardianDao() }, timeProvider)
+
+        val trustedCandidate = NetworkDevice(
+            deviceId = "wifi:ip:192.168.10.25",
+            displayName = "NAS Server",
+            hostname = "nas.local",
+            ipAddress = "192.168.10.25",
+            macAddress = null,
+            vendorName = null,
+            category = GuardianDeviceCategory.COMPUTE_HOST,
+            isReachable = true,
+            lastSeenEpochMs = 1_000L,
+            advertisedServices = listOf("_smb._tcp"),
+            discoveryMethod = DiscoveryMethod.NSD_MDNS,
+            trustState = DeviceTrustState.UNKNOWN
+        )
+        val unknownPeer = GuardianBluetoothDevice(
+            deviceId = "bt:99:88:77:66:55:44",
+            name = "Unknown Headset",
+            address = "99:88:77:66:55:44",
+            deviceType = GuardianBluetoothType.CLASSIC,
+            rssiDbm = -71,
+            advertisedServices = emptyList(),
+            isNearbyDiscovered = true,
+            isPairedWithAndroid = true,
+            isConnectedToAndroid = false,
+            isAssociatedWithVeil = false,
+            isCryptographicallyAuthenticated = false,
+            lastDiscoveredEpochMs = 1_000L,
+            trustState = DeviceTrustState.UNKNOWN
+        )
+
+        // Trust selected device + duplicate upsert must NOT create duplicate rows
+        repo1.trustNetworkDevices(listOf(trustedCandidate, trustedCandidate), associatedWithVeil = true)
+        repo1.trustNetwork(
+            WifiConnectionSnapshot(
+                isConnected = true,
+                ssid = "StudioNet",
+                bssid = "AA:BB:CC:11:22:33",
+                gatewayIp = "192.168.10.1",
+                securityLabel = "WPA3-SAE"
+            )
+        )
+        assertThat(trustedCandidate.macAddress).isNull()
+        db1.close()
+
+        // App lifecycle 2: reopen persisted database and verify trust restoration
+        val db2 = Room.databaseBuilder(context, VeilDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        val repo2 = NetworkGuardianRepositoryImpl(Provider { db2.networkGuardianDao() }, timeProvider)
+        val restoredIds = repo2.getTrustedDeviceIds()
+        assertThat(restoredIds).containsExactly(trustedCandidate.deviceId)
+        assertThat(restoredIds).doesNotContain(unknownPeer.deviceId)
+        assertThat(repo2.observeTrustedDevices().first()).hasSize(1)
+        assertThat(repo2.observeTrustedNetworks().first().map { it.ssid }).containsExactly("StudioNet")
+
+        // Untrust persists too
+        repo2.untrustDevices(setOf(trustedCandidate.deviceId))
+        assertThat(repo2.getTrustedDeviceIds()).isEmpty()
+        db2.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun securityEventEngine_deduplicatesAndSupportsAcknowledgement() = runTest {
+        eventEngine.emit(
+            eventType = NetworkSecurityEventType.GATEWAY_CHANGED,
+            source = EventSourceType.WIFI,
+            referenceId = "192.168.1.254",
+            referenceLabel = "Default Gateway Changed",
+            severity = SecurityEventSeverity.HIGH,
+            evidence = "192.168.1.1 -> 192.168.1.254"
+        )
+        // Duplicate within 15s dedup window must be suppressed
+        eventEngine.emit(
+            eventType = NetworkSecurityEventType.GATEWAY_CHANGED,
+            source = EventSourceType.WIFI,
+            referenceId = "192.168.1.254",
+            referenceLabel = "Default Gateway Changed",
+            severity = SecurityEventSeverity.HIGH,
+            evidence = "192.168.1.1 -> 192.168.1.254"
+        )
+
+        val events = repository.observeSecurityEvents().first()
+        val gwEvents = events.filter { it.eventType == NetworkSecurityEventType.GATEWAY_CHANGED }
+        assertThat(gwEvents).hasSize(1)
+        assertThat(gwEvents.first().acknowledged).isFalse()
+
+        repository.acknowledgeEvent(gwEvents.first().eventId)
+        val updated = repository.observeSecurityEvents().first()
+            .first { it.eventId == gwEvents.first().eventId }
+        assertThat(updated.acknowledged).isTrue()
+    }
 }

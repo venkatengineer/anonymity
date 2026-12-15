@@ -55,6 +55,7 @@ fun BluetoothGuardianScreen(
     val btEnabled by viewModel.bluetoothEnabled.collectAsStateWithLifecycle()
     val isScanning by viewModel.bluetoothScanning.collectAsStateWithLifecycle()
     val devices by viewModel.bluetoothDevices.collectAsStateWithLifecycle()
+    val btDiscoveryStatus by viewModel.bluetoothDiscoveryStatus.collectAsStateWithLifecycle()
     val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     var showRationaleDialog by remember { mutableStateOf(false) }
@@ -160,6 +161,20 @@ fun BluetoothGuardianScreen(
             // Adapter & Scan Controls
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!btDiscoveryStatus.errorMessage.isNullOrBlank()) {
+                        SecurityNoticeCard(
+                            title = "Bluetooth Scan Error",
+                            body = btDiscoveryStatus.errorMessage.orEmpty(),
+                            isAlert = true
+                        )
+                    }
+                    if (!btDiscoveryStatus.notes.isNullOrBlank()) {
+                        Text(
+                            btDiscoveryStatus.notes.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

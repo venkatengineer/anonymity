@@ -47,10 +47,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -108,9 +113,13 @@ class WifiIntelligenceEngine(
     override val discoveryStatus: StateFlow<DeviceDiscoveryResult> = _discoveryStatus.asStateFlow()
 
     private var discoveryJob: Job? = null
+    @Volatile
+    private var scanStoppedManually: Boolean = false
     private var previousSsid: String? = null
     private var previousGatewayIp: String? = null
     private val knownSessionDeviceIds = mutableSetOf<String>()
+    @Volatile
+    private var trustedNetworkKeysCache: Set<String> = emptySet()
 
     init {
         registerConnectivityWatcher()
@@ -126,11 +135,13 @@ class WifiIntelligenceEngine(
         }
         engineScope.launch {
             guardianRepository.observeTrustedNetworks().collect { networks ->
+                val keys = networks.map { it.networkKey }.toSet()
+                trustedNetworkKeysCache = keys
                 val currentSsid = _connectionSnapshot.value.ssid
                 if (!currentSsid.isNullOrBlank()) {
                     val key = NetworkGuardianRepositoryImpl.buildNetworkKey(currentSsid)
                     _connectionSnapshot.value = _connectionSnapshot.value.copy(
-                        isTrustedNetwork = networks.any { it.networkKey == key }
+                        isTrustedNetwork = key in keys
                     )
                 }
             }
@@ -182,13 +193,10 @@ class WifiIntelligenceEngine(
         val dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
         val securityLabel = resolveSecurityLabel(wifiInfo)
 
-        val trustedSet = mutableSetOf<String>()
-        if (validSsid != null) {
-            val key = NetworkGuardianRepositoryImpl.buildNetworkKey(validSsid)
-            // Check repository trust state cleanly without relying on volatile cache
-            val currentTrusted = _connectionSnapshot.value.ssid == validSsid && _connectionSnapshot.value.isTrustedNetwork
-            if (currentTrusted) trustedSet.add(key)
-        }
+        val trustedKeys = runCatching {
+            guardianRepository.observeTrustedNetworks().first().map { it.networkKey }.toSet()
+        }.getOrElse { trustedNetworkKeysCache }
+        trustedNetworkKeysCache = trustedKeys
 
         val label = when {
             validSsid != null -> validSsid
@@ -211,7 +219,7 @@ class WifiIntelligenceEngine(
             frequencyMhz = wifiInfo?.frequency?.takeIf { it > 0 },
             securityLabel = securityLabel,
             isTrustedNetwork = validSsid != null &&
-                NetworkGuardianRepositoryImpl.buildNetworkKey(validSsid) in trustedSet,
+                NetworkGuardianRepositoryImpl.buildNetworkKey(validSsid) in trustedKeys,
             locationServicesEnabled = locationEnabled
         )
 
@@ -242,22 +250,36 @@ class WifiIntelligenceEngine(
         return@withContext runCatching {
             val started = runCatching { wm.startScan() }.getOrDefault(false)
             if (started) {
-                delay(1_200L)
+                awaitFreshScanResults(wm)
             }
-            val aps = wm.scanResults.orEmpty()
+            val rawResults = wm.scanResults.orEmpty()
+            val aps = rawResults
                 .map { res -> mapScanResult(res) }
+                .filter { it.bssid.isNotBlank() || it.ssid.isNotBlank() }
                 .sortedByDescending { it.levelDbm }
+                .distinctBy { if (it.bssid.isNotBlank()) it.bssid.uppercase() else it.ssid }
             _nearbyAps.value = aps
-            SecurityAuditLogger.event("NetworkGuardian", "Wi-Fi scan completed aps=${aps.size}")
+            _discoveryStatus.value = _discoveryStatus.value.copy(
+                nearbyWifiAps = aps,
+                errorMessage = null,
+                notes = if (!started) {
+                    "Wi-Fi scan throttled by Android OS (4 scans / 2 min limit); showing ${aps.size} cached AP(s)."
+                } else {
+                    "Wi-Fi AP scan finished (${aps.size} access point(s) visible)."
+                }
+            )
+            SecurityAuditLogger.event("NetworkGuardian", "Wi-Fi scan completed started=$started aps=${aps.size}")
             aps
         }.onFailure { err ->
+            val msg = err.message ?: "WifiManager scan threw an exception."
+            _discoveryStatus.value = _discoveryStatus.value.copy(errorMessage = msg)
             securityEventEngine.emit(
                 eventType = NetworkSecurityEventType.DISCOVERY_FAILED,
                 source = EventSourceType.WIFI,
                 referenceId = "wifi_scan_error",
                 referenceLabel = "Wi-Fi Scan Failed",
                 severity = SecurityEventSeverity.LOW,
-                evidence = err.message ?: "WifiManager scan threw an exception."
+                evidence = msg
             )
         }
     }
@@ -276,6 +298,7 @@ class WifiIntelligenceEngine(
         }
 
         discoveryJob?.cancel()
+        scanStoppedManually = false
         val startedAt = timeProvider.wallClockEpochMs()
         _discoveryStatus.value = _discoveryStatus.value.copy(
             inProgress = true,
@@ -358,6 +381,10 @@ class WifiIntelligenceEngine(
                 job.join()
             }
 
+            if (scanStoppedManually) {
+                return@runCatching _discoveredDevices.value
+            }
+
             val finalList = collected.values
                 .sortedWith(compareByDescending<NetworkDevice> { it.category == GuardianDeviceCategory.ROUTER_GATEWAY }
                     .thenBy { it.ipAddress })
@@ -398,6 +425,7 @@ class WifiIntelligenceEngine(
     }
 
     override fun stopLocalDeviceDiscovery() {
+        scanStoppedManually = true
         discoveryJob?.cancel()
         discoveryJob = null
         _discoveryStatus.value = _discoveryStatus.value.copy(
@@ -506,6 +534,7 @@ class WifiIntelligenceEngine(
         }.getOrNull()
 
         val activeListeners = mutableListOf<NsdManager.DiscoveryListener>()
+        val resolveMutex = Mutex()
         try {
             val serviceTypes = listOf("_http._tcp.", "_ipp._tcp.", "_smb._tcp.", "_ssh._tcp.", "_googlecast._tcp.", "_airplay._tcp.")
             serviceTypes.forEach { svcType ->
@@ -521,37 +550,52 @@ class WifiIntelligenceEngine(
                     override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
 
                     override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                        runCatching {
-                            nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
-                                override fun onServiceResolved(resolved: NsdServiceInfo) {
-                                    val ip = resolved.host?.hostAddress ?: return
-                                    if (ip == selfIp || ip.contains(':')) return
-                                    val mac = arpTable[ip]
-                                    val id = buildNetworkDeviceId(ip, mac)
-                                    val svcLabel = "${resolved.serviceName} (${resolved.serviceType})"
-                                    collected.compute(id) { _, existing ->
-                                        val services = ((existing?.advertisedServices ?: emptyList()) + svcLabel).distinct()
-                                        NetworkDevice(
-                                            deviceId = id,
-                                            displayName = resolved.serviceName.ifBlank { ip },
-                                            hostname = resolved.host?.canonicalHostName ?: existing?.hostname,
-                                            ipAddress = ip,
-                                            macAddress = mac ?: existing?.macAddress,
-                                            vendorName = OuiVendorLookup.resolveVendorFromMac(mac) ?: existing?.vendorName,
-                                            category = OuiVendorLookup.inferCategoryFromServices(
-                                                services,
-                                                existing?.category == GuardianDeviceCategory.ROUTER_GATEWAY
-                                            ),
-                                            isReachable = true,
-                                            lastSeenEpochMs = timeProvider.wallClockEpochMs(),
-                                            advertisedServices = services,
-                                            discoveryMethod = DiscoveryMethod.NSD_MDNS,
-                                            trustState = if (id in trustedIds) DeviceTrustState.TRUSTED else DeviceTrustState.UNKNOWN
-                                        )
+                        engineScope.launch {
+                            val resolved = resolveMutex.withLock {
+                                withTimeoutOrNull(750L) {
+                                    suspendCancellableCoroutine<NsdServiceInfo?> { cont ->
+                                        val invoked = runCatching {
+                                            nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                                                    if (cont.isActive) cont.resume(null) {}
+                                                }
+                                                override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                                    if (cont.isActive) cont.resume(resolved) {}
+                                                }
+                                            })
+                                        }.isSuccess
+                                        if (!invoked && cont.isActive) {
+                                            cont.resume(null) {}
+                                        }
                                     }
                                 }
-                            })
+                            } ?: return@launch
+
+                            val ip = resolved.host?.hostAddress ?: return@launch
+                            if (ip == selfIp || ip.contains(':')) return@launch
+                            val mac = arpTable[ip]
+                            val id = buildNetworkDeviceId(ip, mac)
+                            val svcLabel = "${resolved.serviceName} (${resolved.serviceType})"
+                            collected.compute(id) { _, existing ->
+                                val services = ((existing?.advertisedServices ?: emptyList()) + svcLabel).distinct()
+                                NetworkDevice(
+                                    deviceId = id,
+                                    displayName = resolved.serviceName.ifBlank { ip },
+                                    hostname = resolved.host?.canonicalHostName ?: existing?.hostname,
+                                    ipAddress = ip,
+                                    macAddress = mac ?: existing?.macAddress,
+                                    vendorName = OuiVendorLookup.resolveVendorFromMac(mac) ?: existing?.vendorName,
+                                    category = OuiVendorLookup.inferCategoryFromServices(
+                                        services,
+                                        existing?.category == GuardianDeviceCategory.ROUTER_GATEWAY
+                                    ),
+                                    isReachable = true,
+                                    lastSeenEpochMs = timeProvider.wallClockEpochMs(),
+                                    advertisedServices = services,
+                                    discoveryMethod = DiscoveryMethod.NSD_MDNS,
+                                    trustState = if (id in trustedIds) DeviceTrustState.TRUSTED else DeviceTrustState.UNKNOWN
+                                )
+                            }
                         }
                     }
                 }
@@ -756,6 +800,33 @@ class WifiIntelligenceEngine(
     }
 
     private fun sanitizeSsid(raw: String): String = raw.trim().removePrefix("\"").removeSuffix("\"")
+
+    private suspend fun awaitFreshScanResults(wm: WifiManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            withTimeoutOrNull(2_000L) {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    val callback = object : WifiManager.ScanResultsCallback() {
+                        override fun onScanResultsAvailable() {
+                            runCatching { wm.unregisterScanResultsCallback(this) }
+                            if (cont.isActive) cont.resume(Unit) {}
+                        }
+                    }
+                    val registered = runCatching {
+                        wm.registerScanResultsCallback(context.mainExecutor, callback)
+                    }.isSuccess
+                    if (!registered) {
+                        if (cont.isActive) cont.resume(Unit) {}
+                    } else {
+                        cont.invokeOnCancellation {
+                            runCatching { wm.unregisterScanResultsCallback(callback) }
+                        }
+                    }
+                }
+            }
+        } else {
+            delay(1_200L)
+        }
+    }
 
     companion object {
         private val PROBE_PORTS = listOf(80, 443, 22, 445, 554, 8008, 9100)

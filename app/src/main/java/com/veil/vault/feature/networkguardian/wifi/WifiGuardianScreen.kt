@@ -62,6 +62,7 @@ fun WifiGuardianScreen(
     val discoveryStatus by viewModel.wifiDiscoveryStatus.collectAsStateWithLifecycle()
     val trustedNetworks by viewModel.trustedNetworks.collectAsStateWithLifecycle()
     val routerStatus by viewModel.routerStatus.collectAsStateWithLifecycle()
+    val wifiApScanning by viewModel.wifiApScanning.collectAsStateWithLifecycle()
     val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     var showRationaleDialog by remember { mutableStateOf(false) }
@@ -222,9 +223,10 @@ fun WifiGuardianScreen(
                         }
                         OutlinedButton(
                             onClick = { viewModel.scanNearbyWifi() },
+                            enabled = !wifiApScanning,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Scan Nearby APs")
+                            Text(if (wifiApScanning) "Scanning APs..." else "Scan Nearby APs")
                         }
                     }
                 }
@@ -234,6 +236,13 @@ fun WifiGuardianScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Local Network Device Discovery", style = MaterialTheme.typography.titleMedium)
+                    if (!discoveryStatus.errorMessage.isNullOrBlank()) {
+                        SecurityNoticeCard(
+                            title = "Discovery Error",
+                            body = discoveryStatus.errorMessage.orEmpty(),
+                            isAlert = true
+                        )
+                    }
                     Text(
                         discoveryStatus.notes ?: "Combines Gateway check, mDNS (NSD), ARP table (where OS permits), and bounded /24 probes.",
                         style = MaterialTheme.typography.bodySmall,
