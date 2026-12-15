@@ -1,0 +1,51 @@
+package com.veil.vault.feature.browser
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.veil.vault.core.browser.GeckoBrowserSessionManager
+import com.veil.vault.core.session.SessionManager
+import com.veil.vault.domain.repository.BrowserPolicy
+import com.veil.vault.domain.repository.BrowserSessionManager
+import com.veil.vault.domain.repository.BrowserSessionSnapshot
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.mozilla.geckoview.GeckoSession
+import javax.inject.Inject
+
+@HiltViewModel
+class BrowserViewModel @Inject constructor(
+    private val browserSessionManager: GeckoBrowserSessionManager,
+    private val sessionManager: SessionManager
+) : ViewModel() {
+
+    val state: StateFlow<BrowserSessionSnapshot> = browserSessionManager.state
+
+    fun ensureStarted() {
+        browserSessionManager.startPrivateSession()
+    }
+
+    fun activeGeckoSession(): GeckoSession? = browserSessionManager.getActiveGeckoSession()
+
+    fun createNewTab() {
+        browserSessionManager.createNewTab(BrowserSessionManager.DEFAULT_HOME_URL)
+    }
+
+    fun selectTab(tabId: String) = browserSessionManager.selectTab(tabId)
+    fun closeTab(tabId: String) = browserSessionManager.closeTab(tabId)
+    fun navigate(input: String) = browserSessionManager.navigate(input)
+    fun goBack() = browserSessionManager.goBack()
+    fun goForward() = browserSessionManager.goForward()
+    fun reload() = browserSessionManager.reload()
+    fun updatePolicy(policy: BrowserPolicy) = browserSessionManager.updatePolicy(policy)
+    fun dismissDownloadAlert() = browserSessionManager.dismissDownloadAlert()
+    fun clearBlockedMessage() = browserSessionManager.clearBlockedMessage()
+
+    fun terminateAndLock(onTerminated: () -> Unit) {
+        viewModelScope.launch {
+            browserSessionManager.terminateSessionAndClearData()
+            sessionManager.lockAllSessions("browser_session_terminated")
+            onTerminated()
+        }
+    }
+}
