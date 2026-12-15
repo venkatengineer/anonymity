@@ -170,12 +170,12 @@ class EmergencyWipeStateMachineTest {
     @Test
     fun emergencyWipe_destroysKeysAndAllVeilData_preventsDecryption_andResetsToFirstRun() = runTest {
         // Populate every Phase 1 and Phase 2 store
-        authManager.registerCredential(CredentialType.BROWSER, "browser-1".toCharArray())
-        authManager.registerCredential(CredentialType.GAME, "game-2".toCharArray())
-        authManager.registerCredential(CredentialType.WIPE, "wipe-3".toCharArray())
-        authManager.registerCredential(CredentialType.VAULT, "vault-4".toCharArray())
+        authManager.registerCredential(CredentialType.BROWSER, "1111".toCharArray())
+        authManager.registerCredential(CredentialType.GAME, "2222".toCharArray())
+        authManager.registerCredential(CredentialType.WIPE, "3333".toCharArray())
+        authManager.registerCredential(CredentialType.VAULT, "4444".toCharArray())
 
-        val cap = (authManager.unlockVault("vault-4".toCharArray()) as AuthResult.VaultUnlocked).capability
+        val cap = (authManager.unlockVault("4444".toCharArray()) as AuthResult.VaultUnlocked).capability
         val note = vaultRepo.createNote(cap, "Burn Notice", "Sensitive nuclear codes")
         val savedBlobSnapshot = File(context.filesDir, "vault_blobs/${note.itemId}.vblob").readBytes()
         val wrappedVmkSnapshot = db.keyRegistryDao().getLatestByType(CryptoConstants.KEY_TYPE_VAULT_MASTER)!!
@@ -231,23 +231,23 @@ class EmergencyWipeStateMachineTest {
         assertThat(recoveryFailed).isTrue()
 
         // Fresh credential registration works cleanly after wipe!
-        assertThat(authManager.registerCredential(CredentialType.VAULT, "fresh-vault-pass".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.VAULT, "8888".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
     }
 
     @Test
     fun interruptedWipe_blocksNormalEntryPoints_andResumesIdempotently() = runTest {
-        authManager.registerCredential(CredentialType.BROWSER, "browser-1".toCharArray())
-        authManager.registerCredential(CredentialType.VAULT, "vault-4".toCharArray())
+        authManager.registerCredential(CredentialType.BROWSER, "1111".toCharArray())
+        authManager.registerCredential(CredentialType.VAULT, "4444".toCharArray())
 
         // Simulate crash mid-wipe at KEYS_DESTROYED
         wipeStateStore.persistStage(WipeStage.KEYS_DESTROYED)
         assertThat(wipeManager.isWipePending()).isTrue()
 
         // Normal auth MUST be blocked while WIPE_PENDING
-        assertThat(authManager.authenticateLaunch("browser-1".toCharArray()))
+        assertThat(authManager.authenticateLaunch("1111".toCharArray()))
             .isEqualTo(AuthResult.WipeInProgress)
-        assertThat(authManager.unlockVault("vault-4".toCharArray()))
+        assertThat(authManager.unlockVault("4444".toCharArray()))
             .isEqualTo(AuthResult.WipeInProgress)
 
         db.close()

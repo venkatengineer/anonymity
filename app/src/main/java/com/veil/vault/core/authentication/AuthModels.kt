@@ -23,6 +23,7 @@ sealed class AuthResult {
 sealed class CredentialRegistrationResult {
     data object Success : CredentialRegistrationResult()
     data class PasswordTooShort(val minLength: Int) : CredentialRegistrationResult()
+    data class InvalidPinFormat(val requiredDigits: Int = 4) : CredentialRegistrationResult()
     data object DuplicatePasswordNotAllowed : CredentialRegistrationResult()
     data object CurrentPasswordMismatch : CredentialRegistrationResult()
     data object WipeInProgress : CredentialRegistrationResult()

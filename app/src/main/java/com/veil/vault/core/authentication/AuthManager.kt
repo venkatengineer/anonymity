@@ -103,8 +103,8 @@ class AuthManager(
                 if (wipeStateStore.isWipePending()) {
                     return@withContext CredentialRegistrationResult.WipeInProgress
                 }
-                if (password.size < MIN_PASSWORD_LENGTH) {
-                    return@withContext CredentialRegistrationResult.PasswordTooShort(MIN_PASSWORD_LENGTH)
+                if (!isValidFourDigitPin(password)) {
+                    return@withContext CredentialRegistrationResult.InvalidPinFormat(PIN_LENGTH)
                 }
 
                 // Prevent duplicate passwords across credential types (especially BROWSER/GAME vs VAULT)
@@ -172,8 +172,8 @@ class AuthManager(
                 if (wipeStateStore.isWipePending()) {
                     return@withContext CredentialRegistrationResult.WipeInProgress
                 }
-                if (newPassword.size < MIN_PASSWORD_LENGTH) {
-                    return@withContext CredentialRegistrationResult.PasswordTooShort(MIN_PASSWORD_LENGTH)
+                if (!isValidFourDigitPin(newPassword)) {
+                    return@withContext CredentialRegistrationResult.InvalidPinFormat(PIN_LENGTH)
                 }
 
                 val existingVault = credentialDao.getByType(CredentialType.VAULT)
@@ -239,6 +239,134 @@ class AuthManager(
                 }
             } finally {
                 MemoryCleaner.wipeChars(currentPassword, newPassword)
+            }
+        }
+    }
+
+    /**
+     * Authenticates a 4-digit numeric PIN entered from the hidden numpad.
+     * Evaluates all four credential slots in constant work without short-circuiting:
+     * - BROWSER -> opens private browser (Vault stays locked)
+     * - GAME -> returns to decoy game (Vault stays locked)
+     * - WIPE -> activates emergency wipe
+     * - VAULT -> independently verifies Vault credential and unwraps VMK
+     */
+    suspend fun authenticatePinEntry(pin: CharArray): AuthResult = authMutex.withLock {
+        withContext(computeDispatcher) {
+            try {
+                if (wipeStateStore.isWipePending()) {
+                    return@withContext AuthResult.WipeInProgress
+                }
+                if (!isValidFourDigitPin(pin)) {
+                    return@withContext AuthResult.InvalidCredentials
+                }
+
+                val config = ensureSecurityConfigInitialized()
+                val now = timeProvider.wallClockEpochMs()
+                val activeLockoutUntil = maxOf(config.lockoutUntilEpochMs, config.vaultLockoutUntilEpochMs)
+                if (activeLockoutUntil > now) {
+                    val remainingSec = ((activeLockoutUntil - now) + 999L) / 1000L
+                    return@withContext AuthResult.Throttled(remainingSec)
+                }
+
+                val storedByType = credentialDao.getAll().associateBy { it.credentialType }
+                var matchedType: CredentialType? = null
+                var matchedVaultMaster: ByteArray? = null
+                var matchedVaultCred: CredentialEntity? = null
+
+                for (type in CredentialType.entries) {
+                    val cred = storedByType[type]
+                    if (cred != null) {
+                        val params = Argon2Params.deserialize(cred.kdfParameters)
+                        val master = passwordKeyDerivator.deriveMasterMaterial(pin, cred.salt, params)
+                        val computed = passwordKeyDerivator.deriveAuthVerifier(
+                            masterMaterial = master,
+                            credentialTypeName = cred.credentialType.name,
+                            credentialId = cred.credentialId
+                        )
+                        val isMatch = passwordKeyDerivator.constantTimeEquals(cred.passwordVerifier, computed)
+                        if (isMatch && matchedType == null) {
+                            matchedType = type
+                            if (type == CredentialType.VAULT) {
+                                matchedVaultMaster = master
+                                matchedVaultCred = cred
+                            } else {
+                                MemoryCleaner.wipe(master)
+                            }
+                        } else {
+                            MemoryCleaner.wipe(master)
+                        }
+                    } else {
+                        val dummyDerived = passwordKeyDerivator.deriveMasterMaterial(
+                            pin,
+                            DUMMY_SALT,
+                            passwordKeyDerivator.defaultParams
+                        )
+                        try {
+                            passwordKeyDerivator.constantTimeEquals(DUMMY_VERIFIER, dummyDerived)
+                        } finally {
+                            MemoryCleaner.wipe(dummyDerived)
+                        }
+                    }
+                }
+
+                if (matchedType == CredentialType.VAULT && matchedVaultMaster != null && matchedVaultCred != null) {
+                    var vaultKek: ByteArray? = null
+                    var unwrappedVmk: ByteArray? = null
+                    return@withContext try {
+                        val vmkEntry = keyHierarchyManager.getLatestVaultMasterKeyEntry()
+                            ?: return@withContext AuthResult.InvalidCredentials
+                        vaultKek = passwordKeyDerivator.deriveVaultKek(matchedVaultMaster, vmkEntry.keyId)
+                        unwrappedVmk = keyHierarchyManager.unlockVaultMasterKey(vaultKek)
+                        securityConfigDao.upsert(
+                            config.copy(
+                                failedAttemptsCount = 0,
+                                lockoutUntilEpochMs = 0L,
+                                vaultFailedAttemptsCount = 0,
+                                vaultLockoutUntilEpochMs = 0L
+                            )
+                        )
+                        val capability = sessionManager.unlockVault(
+                            rawVaultMasterKey = unwrappedVmk,
+                            autoLockTimeoutSeconds = config.autoLockTimeoutSeconds
+                        )
+                        AuthResult.VaultUnlocked(capability)
+                    } finally {
+                        MemoryCleaner.wipe(matchedVaultMaster, vaultKek, unwrappedVmk)
+                    }
+                } else if (matchedType != null) {
+                    MemoryCleaner.wipe(matchedVaultMaster)
+                    securityConfigDao.upsert(
+                        config.copy(failedAttemptsCount = 0, lockoutUntilEpochMs = 0L)
+                    )
+                    val route = when (matchedType) {
+                        CredentialType.BROWSER -> LaunchRoute.BROWSER
+                        CredentialType.GAME -> LaunchRoute.GAME
+                        CredentialType.WIPE -> LaunchRoute.WIPE_REQUESTED
+                        CredentialType.VAULT -> error("Unreachable")
+                    }
+                    val token = sessionManager.startAppSession(route)
+                    return@withContext AuthResult.LaunchAuthenticated(route, token)
+                }
+
+                val newFailures = config.failedAttemptsCount + 1
+                val lockoutUntil = computeLockoutUntil(
+                    nowEpochMs = now,
+                    failedCount = newFailures,
+                    maxFailedAttempts = config.maxFailedAttempts,
+                    baseLockoutSeconds = config.baseLockoutSeconds
+                )
+                securityConfigDao.upsert(
+                    config.copy(failedAttemptsCount = newFailures, lockoutUntilEpochMs = lockoutUntil)
+                )
+                SecurityAuditLogger.warn("Auth", "Numpad authentication failed (count=$newFailures)")
+                if (lockoutUntil > now) {
+                    AuthResult.Throttled(((lockoutUntil - now) + 999L) / 1000L)
+                } else {
+                    AuthResult.InvalidCredentials
+                }
+            } finally {
+                MemoryCleaner.wipeChars(pin)
             }
         }
     }
@@ -461,8 +589,13 @@ class AuthManager(
         return nowEpochMs + delaySeconds * 1000L
     }
 
+    private fun isValidFourDigitPin(pin: CharArray): Boolean {
+        return pin.size == PIN_LENGTH && pin.all { it in '0'..'9' }
+    }
+
     companion object {
-        const val MIN_PASSWORD_LENGTH = 6
+        const val PIN_LENGTH = 4
+        const val MIN_PASSWORD_LENGTH = 4
         private const val MAX_LOCKOUT_SECONDS = 1800L
         private val DUMMY_SALT = ByteArray(32) { (it + 17).toByte() }
         private val DUMMY_VERIFIER = ByteArray(32) { 0x5A.toByte() }

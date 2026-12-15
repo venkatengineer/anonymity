@@ -23,7 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veil.vault.ui.components.SecurityNoticeCard
-import com.veil.vault.ui.components.VeilPasswordField
+import com.veil.vault.ui.components.VeilPinField
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -35,21 +35,22 @@ fun CredentialSetupScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var browserPwd by remember { mutableStateOf("") }
-    var gamePwd by remember { mutableStateOf("") }
-    var wipePwd by remember { mutableStateOf("") }
-    var vaultPwd by remember { mutableStateOf("") }
+    var browserPin by remember { mutableStateOf("") }
+    var gamePin by remember { mutableStateOf("") }
+    var wipePin by remember { mutableStateOf("") }
+    var vaultPin by remember { mutableStateOf("") }
     var vaultConfirm by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.navigationEvents.collect { event ->
             when (event) {
+                AuthNavigationEvent.ToDecoyGame,
                 AuthNavigationEvent.ToMainAuth -> {
-                    browserPwd = ""
-                    gamePwd = ""
-                    wipePwd = ""
-                    vaultPwd = ""
+                    browserPin = ""
+                    gamePin = ""
+                    wipePin = ""
+                    vaultPin = ""
                     vaultConfirm = ""
                     onSetupComplete()
                 }
@@ -62,8 +63,8 @@ fun CredentialSetupScreen(
     Scaffold(
         topBar = {
             VeilTopBar(
-                title = "Create Credentials",
-                subtitle = "Four distinct passwords (min 6 chars)",
+                title = "Create 4-Digit PINs",
+                subtitle = "Four distinct numeric PINs (0-9)",
                 onBack = onBack
             )
         }
@@ -77,47 +78,47 @@ fun CredentialSetupScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SecurityNoticeCard(
-                title = "Independent Key Derivation",
-                body = "Each credential receives a unique 256-bit salt and Argon2id verifier. " +
-                    "Launch passwords can never unlock the encrypted Vault."
+                title = "Decoy Launch & Numpad Routing",
+                body = "After setup, opening the app launches the Decoy Game directly with no password prompt. " +
+                    "Tap the puzzle icon in the game's top bar 3 times to open the numeric PIN pad for Vault, Browser, or Full Delete (Wipe)."
             )
 
-            VeilPasswordField(
-                value = browserPwd,
-                onValueChange = { browserPwd = it; localError = null; viewModel.clearError() },
-                label = "Browser Launch Password",
+            VeilPinField(
+                value = browserPin,
+                onValueChange = { browserPin = it; localError = null; viewModel.clearError() },
+                label = "Browser 4-Digit PIN",
                 enabled = !uiState.isBusy,
                 imeAction = ImeAction.Next
             )
 
-            VeilPasswordField(
-                value = gamePwd,
-                onValueChange = { gamePwd = it; localError = null; viewModel.clearError() },
-                label = "Decoy Game Launch Password",
+            VeilPinField(
+                value = gamePin,
+                onValueChange = { gamePin = it; localError = null; viewModel.clearError() },
+                label = "Decoy Game 4-Digit PIN",
                 enabled = !uiState.isBusy,
                 imeAction = ImeAction.Next
             )
 
-            VeilPasswordField(
-                value = wipePwd,
-                onValueChange = { wipePwd = it; localError = null; viewModel.clearError() },
-                label = "Emergency Wipe Password",
+            VeilPinField(
+                value = wipePin,
+                onValueChange = { wipePin = it; localError = null; viewModel.clearError() },
+                label = "Emergency Wipe (Full Delete) 4-Digit PIN",
                 enabled = !uiState.isBusy,
                 imeAction = ImeAction.Next
             )
 
-            VeilPasswordField(
-                value = vaultPwd,
-                onValueChange = { vaultPwd = it; localError = null; viewModel.clearError() },
-                label = "Private Vault Password",
+            VeilPinField(
+                value = vaultPin,
+                onValueChange = { vaultPin = it; localError = null; viewModel.clearError() },
+                label = "Private Vault 4-Digit PIN",
                 enabled = !uiState.isBusy,
                 imeAction = ImeAction.Next
             )
 
-            VeilPasswordField(
+            VeilPinField(
                 value = vaultConfirm,
                 onValueChange = { vaultConfirm = it; localError = null; viewModel.clearError() },
-                label = "Confirm Private Vault Password",
+                label = "Confirm Private Vault 4-Digit PIN",
                 enabled = !uiState.isBusy,
                 imeAction = ImeAction.Done
             )
@@ -133,14 +134,14 @@ fun CredentialSetupScreen(
 
             Button(
                 onClick = {
-                    if (vaultPwd != vaultConfirm) {
-                        localError = "Vault password confirmation does not match."
+                    if (vaultPin != vaultConfirm) {
+                        localError = "Vault PIN confirmation does not match."
                         return@Button
                     }
-                    val bArr = browserPwd.toCharArray()
-                    val gArr = gamePwd.toCharArray()
-                    val wArr = wipePwd.toCharArray()
-                    val vArr = vaultPwd.toCharArray()
+                    val bArr = browserPin.toCharArray()
+                    val gArr = gamePin.toCharArray()
+                    val wArr = wipePin.toCharArray()
+                    val vArr = vaultPin.toCharArray()
                     viewModel.registerAllCredentials(bArr, gArr, wArr, vArr)
                 },
                 enabled = !uiState.isBusy,

@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veil.vault.ui.components.SecurityNoticeCard
-import com.veil.vault.ui.components.VeilPasswordField
+import com.veil.vault.ui.components.VeilPinField
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -111,7 +111,7 @@ fun SecuritySettingsScreen(
             )
 
             OutlinedButton(onClick = { showRotateDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Rotate Vault Password (Re-wrap VMK)")
+                Text("Rotate Vault PIN (Re-wrap VMK)")
             }
 
             if (!feedback.isNullOrBlank()) {
@@ -151,18 +151,18 @@ fun SecuritySettingsScreen(
         var newPwd by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showRotateDialog = false },
-            title = { Text("Rotate Vault Password") },
+            title = { Text("Rotate Vault 4-Digit PIN") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VeilPasswordField(
+                    VeilPinField(
                         value = curPwd,
                         onValueChange = { curPwd = it },
-                        label = "Current Vault Password"
+                        label = "Current Vault 4-Digit PIN"
                     )
-                    VeilPasswordField(
+                    VeilPinField(
                         value = newPwd,
                         onValueChange = { newPwd = it },
-                        label = "New Vault Password"
+                        label = "New Vault 4-Digit PIN"
                     )
                 }
             },

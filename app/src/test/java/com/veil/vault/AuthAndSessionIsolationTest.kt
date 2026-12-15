@@ -77,14 +77,24 @@ class AuthAndSessionIsolationTest {
     }
 
     private suspend fun registerDefaultFourCredentials() {
-        assertThat(authManager.registerCredential(CredentialType.BROWSER, "browser-pass-1".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.BROWSER, "1111".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
-        assertThat(authManager.registerCredential(CredentialType.GAME, "game-pass-2".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.GAME, "2222".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
-        assertThat(authManager.registerCredential(CredentialType.WIPE, "wipe-pass-3".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.WIPE, "3333".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
-        assertThat(authManager.registerCredential(CredentialType.VAULT, "vault-pass-4".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.VAULT, "4444".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
+    }
+
+    @Test
+    fun pinFormatValidation_rejectsNonFourDigitOrNonNumericPins() = runTest {
+        assertThat(authManager.registerCredential(CredentialType.BROWSER, "123".toCharArray()))
+            .isEqualTo(CredentialRegistrationResult.InvalidPinFormat(4))
+        assertThat(authManager.registerCredential(CredentialType.BROWSER, "12345".toCharArray()))
+            .isEqualTo(CredentialRegistrationResult.InvalidPinFormat(4))
+        assertThat(authManager.registerCredential(CredentialType.BROWSER, "12ab".toCharArray()))
+            .isEqualTo(CredentialRegistrationResult.InvalidPinFormat(4))
     }
 
     @Test
@@ -92,50 +102,71 @@ class AuthAndSessionIsolationTest {
         registerDefaultFourCredentials()
 
         // Launch routes work independently
-        val browserRes = authManager.authenticateLaunch("browser-pass-1".toCharArray())
+        val browserRes = authManager.authenticateLaunch("1111".toCharArray())
         assertThat(browserRes).isInstanceOf(AuthResult.LaunchAuthenticated::class.java)
         assertThat((browserRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.BROWSER)
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
 
-        val gameRes = authManager.authenticateLaunch("game-pass-2".toCharArray())
+        val gameRes = authManager.authenticateLaunch("2222".toCharArray())
         assertThat((gameRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.GAME)
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
 
-        val wipeRes = authManager.authenticateLaunch("wipe-pass-3".toCharArray())
+        val wipeRes = authManager.authenticateLaunch("3333".toCharArray())
         assertThat((wipeRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.WIPE_REQUESTED)
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
 
-        // Vault password MUST NOT authenticate launch
-        assertThat(authManager.authenticateLaunch("vault-pass-4".toCharArray()))
+        // Vault PIN MUST NOT authenticate launch-only check
+        assertThat(authManager.authenticateLaunch("4444".toCharArray()))
             .isEqualTo(AuthResult.InvalidCredentials)
 
-        // Browser, Game, Wipe passwords MUST NOT unlock Vault
-        assertThat(authManager.unlockVault("browser-pass-1".toCharArray()))
+        // Browser, Game, Wipe PINs MUST NOT unlock Vault
+        assertThat(authManager.unlockVault("1111".toCharArray()))
             .isEqualTo(AuthResult.InvalidCredentials)
-        assertThat(authManager.unlockVault("game-pass-2".toCharArray()))
+        assertThat(authManager.unlockVault("2222".toCharArray()))
             .isEqualTo(AuthResult.InvalidCredentials)
-        assertThat(authManager.unlockVault("wipe-pass-3".toCharArray()))
+        assertThat(authManager.unlockVault("3333".toCharArray()))
             .isEqualTo(AuthResult.InvalidCredentials)
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
 
-        // Only Vault password unlocks Vault
-        val vaultRes = authManager.unlockVault("vault-pass-4".toCharArray())
+        // Only Vault PIN unlocks Vault
+        val vaultRes = authManager.unlockVault("4444".toCharArray())
         assertThat(vaultRes).isInstanceOf(AuthResult.VaultUnlocked::class.java)
         assertThat(sessionManager.vaultSessionState.value).isInstanceOf(VaultSessionState.Unlocked::class.java)
     }
 
     @Test
+    fun numpadPinEntry_routesVaultBrowserGameAndWipe_preservingIsolation() = runTest {
+        registerDefaultFourCredentials()
+
+        val bRes = authManager.authenticatePinEntry("1111".toCharArray())
+        assertThat((bRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.BROWSER)
+        assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
+
+        val gRes = authManager.authenticatePinEntry("2222".toCharArray())
+        assertThat((gRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.GAME)
+        assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
+
+        val wRes = authManager.authenticatePinEntry("3333".toCharArray())
+        assertThat((wRes as AuthResult.LaunchAuthenticated).route).isEqualTo(LaunchRoute.WIPE_REQUESTED)
+        assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
+
+        val vRes = authManager.authenticatePinEntry("4444".toCharArray())
+        assertThat(vRes).isInstanceOf(AuthResult.VaultUnlocked::class.java)
+        assertThat(sessionManager.vaultSessionState.value).isInstanceOf(VaultSessionState.Unlocked::class.java)
+    }
+
+    @Test
     fun duplicatePasswordAcrossRoles_rejected() = runTest {
-        assertThat(authManager.registerCredential(CredentialType.BROWSER, "shared-secret".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.BROWSER, "7777".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.Success)
-        assertThat(authManager.registerCredential(CredentialType.VAULT, "shared-secret".toCharArray()))
+        assertThat(authManager.registerCredential(CredentialType.VAULT, "7777".toCharArray()))
             .isEqualTo(CredentialRegistrationResult.DuplicatePasswordNotAllowed)
     }
 
     @Test
     fun passwordBuffer_clearedAfterAuth() = runTest {
         registerDefaultFourCredentials()
-        val pwd = "browser-pass-1".toCharArray()
+        val pwd = "1111".toCharArray()
         authManager.authenticateLaunch(pwd)
         assertThat(pwd.all { it == '\u0000' }).isTrue()
     }
@@ -146,27 +177,27 @@ class AuthAndSessionIsolationTest {
 
         // Default maxFailedAttempts = 5
         repeat(4) {
-            assertThat(authManager.authenticateLaunch("wrong-guess".toCharArray()))
+            assertThat(authManager.authenticateLaunch("9876".toCharArray()))
                 .isEqualTo(AuthResult.InvalidCredentials)
         }
-        val fifth = authManager.authenticateLaunch("wrong-guess".toCharArray())
+        val fifth = authManager.authenticateLaunch("9876".toCharArray())
         assertThat(fifth).isInstanceOf(AuthResult.Throttled::class.java)
         assertThat((fifth as AuthResult.Throttled).remainingSeconds).isEqualTo(15L)
 
-        // Even correct password is blocked while throttled
-        assertThat(authManager.authenticateLaunch("browser-pass-1".toCharArray()))
+        // Even correct PIN is blocked while throttled
+        assertThat(authManager.authenticateLaunch("1111".toCharArray()))
             .isInstanceOf(AuthResult.Throttled::class.java)
 
         // Advance time past lockout
         timeProvider.advanceSeconds(16)
-        val afterCooldown = authManager.authenticateLaunch("browser-pass-1".toCharArray())
+        val afterCooldown = authManager.authenticateLaunch("1111".toCharArray())
         assertThat(afterCooldown).isInstanceOf(AuthResult.LaunchAuthenticated::class.java)
     }
 
     @Test
     fun vaultLock_andInactivityTimeout_andBackgrounding_revokeCapabilities() = runTest {
         registerDefaultFourCredentials()
-        val cap = (authManager.unlockVault("vault-pass-4".toCharArray()) as AuthResult.VaultUnlocked).capability
+        val cap = (authManager.unlockVault("4444".toCharArray()) as AuthResult.VaultUnlocked).capability
 
         // Valid capability works
         val keyLen = sessionManager.withAuthorizedVaultKey(cap) { it.size }
@@ -187,7 +218,7 @@ class AuthAndSessionIsolationTest {
         assertThat(staleRejected).isTrue()
 
         // Re-unlock then trigger background lock
-        val cap2 = (authManager.unlockVault("vault-pass-4".toCharArray()) as AuthResult.VaultUnlocked).capability
+        val cap2 = (authManager.unlockVault("4444".toCharArray()) as AuthResult.VaultUnlocked).capability
         sessionManager.onAppBackgrounded(vaultLockOnBackground = true)
         assertThat(cap2.isRevoked).isTrue()
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
@@ -201,20 +232,20 @@ class AuthAndSessionIsolationTest {
         registerDefaultFourCredentials()
 
         val wrongOld = authManager.rotateVaultPassword(
-            "wrong-old-pass".toCharArray(),
-            "new-vault-pass-9".toCharArray()
+            "0000".toCharArray(),
+            "9999".toCharArray()
         )
         assertThat(wrongOld).isEqualTo(CredentialRegistrationResult.CurrentPasswordMismatch)
 
         val ok = authManager.rotateVaultPassword(
-            "vault-pass-4".toCharArray(),
-            "new-vault-pass-9".toCharArray()
+            "4444".toCharArray(),
+            "9999".toCharArray()
         )
         assertThat(ok).isEqualTo(CredentialRegistrationResult.Success)
 
-        assertThat(authManager.unlockVault("vault-pass-4".toCharArray()))
+        assertThat(authManager.unlockVault("4444".toCharArray()))
             .isEqualTo(AuthResult.InvalidCredentials)
-        assertThat(authManager.unlockVault("new-vault-pass-9".toCharArray()))
+        assertThat(authManager.unlockVault("9999".toCharArray()))
             .isInstanceOf(AuthResult.VaultUnlocked::class.java)
     }
 }

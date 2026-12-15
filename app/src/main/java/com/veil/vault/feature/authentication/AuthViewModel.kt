@@ -33,6 +33,7 @@ data class AuthUiState(
 sealed class AuthNavigationEvent {
     data object ToBrowser : AuthNavigationEvent()
     data object ToDecoyGame : AuthNavigationEvent()
+    data object ToVaultHome : AuthNavigationEvent()
     data object ToEmergencyWipe : AuthNavigationEvent()
     data object ToMainAuth : AuthNavigationEvent()
 }
@@ -76,13 +77,13 @@ class AuthViewModel @Inject constructor(
                 CredentialType.VAULT to vaultPassword
             )
 
-            // Validate distinct non-empty lengths before writing
+            // Validate distinct 4-digit numeric PINs before writing
             for ((_, pwd) in entries) {
-                if (pwd.size < AuthManager.MIN_PASSWORD_LENGTH) {
+                if (pwd.size != AuthManager.PIN_LENGTH || !pwd.all { it in '0'..'9' }) {
                     entries.forEach { it.second.fill('\u0000') }
                     _uiState.value = _uiState.value.copy(
                         isBusy = false,
-                        errorMessage = "All four passwords must be at least ${AuthManager.MIN_PASSWORD_LENGTH} characters."
+                        errorMessage = "All four PINs must be exactly ${AuthManager.PIN_LENGTH} digits (0-9)."
                     )
                     return@launch
                 }
@@ -93,7 +94,7 @@ class AuthViewModel @Inject constructor(
                         entries.forEach { it.second.fill('\u0000') }
                         _uiState.value = _uiState.value.copy(
                             isBusy = false,
-                            errorMessage = "All four credential passwords must be distinct."
+                            errorMessage = "All four PINs must be distinct."
                         )
                         return@launch
                     }
@@ -103,17 +104,24 @@ class AuthViewModel @Inject constructor(
             for ((type, pwd) in entries) {
                 when (val result = authManager.registerCredential(type, pwd)) {
                     CredentialRegistrationResult.Success -> Unit
+                    is CredentialRegistrationResult.InvalidPinFormat -> {
+                        _uiState.value = _uiState.value.copy(
+                            isBusy = false,
+                            errorMessage = "PIN must be exactly ${result.requiredDigits} digits (0-9)."
+                        )
+                        return@launch
+                    }
                     is CredentialRegistrationResult.PasswordTooShort -> {
                         _uiState.value = _uiState.value.copy(
                             isBusy = false,
-                            errorMessage = "Password too short (minimum ${result.minLength} characters)."
+                            errorMessage = "PIN too short (minimum ${result.minLength} digits)."
                         )
                         return@launch
                     }
                     CredentialRegistrationResult.DuplicatePasswordNotAllowed -> {
                         _uiState.value = _uiState.value.copy(
                             isBusy = false,
-                            errorMessage = "Passwords must not be reused across roles."
+                            errorMessage = "PINs must not be reused across roles."
                         )
                         return@launch
                     }
@@ -127,7 +135,56 @@ class AuthViewModel @Inject constructor(
             }
 
             _uiState.value = _uiState.value.copy(isBusy = false, errorMessage = null)
-            _navigationEvents.tryEmit(AuthNavigationEvent.ToMainAuth)
+            _navigationEvents.tryEmit(AuthNavigationEvent.ToDecoyGame)
+        }
+    }
+
+    fun submitNumpadPin(pin: CharArray) {
+        if (pin.size != AuthManager.PIN_LENGTH) {
+            _uiState.value = _uiState.value.copy(errorMessage = "Enter a 4-digit PIN.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
+            when (val result = authManager.authenticatePinEntry(pin)) {
+                is AuthResult.LaunchAuthenticated -> {
+                    _uiState.value = _uiState.value.copy(isBusy = false, throttleSecondsRemaining = 0L)
+                    when (result.route) {
+                        LaunchRoute.BROWSER -> {
+                            browserSessionManager.startPrivateSession()
+                            _navigationEvents.tryEmit(AuthNavigationEvent.ToBrowser)
+                        }
+                        LaunchRoute.GAME -> {
+                            _navigationEvents.tryEmit(AuthNavigationEvent.ToDecoyGame)
+                        }
+                        LaunchRoute.WIPE_REQUESTED -> {
+                            _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
+                        }
+                    }
+                }
+                is AuthResult.VaultUnlocked -> {
+                    _uiState.value = _uiState.value.copy(isBusy = false, throttleSecondsRemaining = 0L)
+                    _navigationEvents.tryEmit(AuthNavigationEvent.ToVaultHome)
+                }
+                AuthResult.InvalidCredentials -> {
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        errorMessage = "Incorrect PIN."
+                    )
+                }
+                is AuthResult.Throttled -> {
+                    _uiState.value = _uiState.value.copy(
+                        isBusy = false,
+                        throttleSecondsRemaining = result.remainingSeconds,
+                        errorMessage = "Too many attempts. Try again in ${result.remainingSeconds}s."
+                    )
+                    startThrottleCountdown(result.remainingSeconds)
+                }
+                AuthResult.WipeInProgress -> {
+                    _uiState.value = _uiState.value.copy(isBusy = false, isWipePending = true)
+                    _navigationEvents.tryEmit(AuthNavigationEvent.ToEmergencyWipe)
+                }
+            }
         }
     }
 

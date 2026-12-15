@@ -4,17 +4,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,42 +26,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.veil.vault.ui.components.VeilPasswordField
+import com.veil.vault.ui.components.VeilPinPad
+import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
 fun MainAuthScreen(
     viewModel: AuthViewModel,
     onAuthenticatedBrowser: () -> Unit,
     onAuthenticatedGame: () -> Unit,
-    onAuthenticatedWipe: () -> Unit
+    onAuthenticatedVault: () -> Unit,
+    onAuthenticatedWipe: () -> Unit,
+    onBackToGame: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var passwordInput by remember { mutableStateOf("") }
+    var pinDigits by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.navigationEvents.collect { event ->
-            passwordInput = ""
+            pinDigits = ""
             when (event) {
                 AuthNavigationEvent.ToBrowser -> onAuthenticatedBrowser()
                 AuthNavigationEvent.ToDecoyGame -> onAuthenticatedGame()
+                AuthNavigationEvent.ToVaultHome -> onAuthenticatedVault()
                 AuthNavigationEvent.ToEmergencyWipe -> onAuthenticatedWipe()
                 AuthNavigationEvent.ToMainAuth -> Unit
             }
         }
     }
 
-    val submit = {
-        val chars = passwordInput.toCharArray()
-        passwordInput = ""
-        viewModel.submitLaunchPassword(chars)
-    }
+    val inputEnabled = !uiState.isBusy && uiState.throttleSecondsRemaining == 0L
 
-    Scaffold { padding ->
+    Scaffold(
+        topBar = {
+            if (onBackToGame != null) {
+                VeilTopBar(
+                    title = "Enter PIN",
+                    subtitle = "4-digit access code",
+                    onBack = onBackToGame
+                )
+            }
+        }
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(24.dp),
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -69,7 +81,7 @@ fun MainAuthScreen(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "PROJECT VEIL",
                 style = MaterialTheme.typography.headlineMedium
@@ -80,21 +92,43 @@ fun MainAuthScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            VeilPasswordField(
-                value = passwordInput,
-                onValueChange = {
-                    passwordInput = it
-                    viewModel.clearError()
+            VeilPinPad(
+                pinLength = 4,
+                enteredCount = pinDigits.length,
+                enabled = inputEnabled,
+                onDigit = { digit ->
+                    if (pinDigits.length < 4 && inputEnabled) {
+                        viewModel.clearError()
+                        val updated = pinDigits + digit
+                        if (updated.length == 4) {
+                            val chars = updated.toCharArray()
+                            pinDigits = ""
+                            viewModel.submitNumpadPin(chars)
+                        } else {
+                            pinDigits = updated
+                        }
+                    }
                 },
-                label = "Access Password",
-                enabled = !uiState.isBusy && uiState.throttleSecondsRemaining == 0L,
-                onSubmit = submit
+                onBackspace = {
+                    if (pinDigits.isNotEmpty()) {
+                        pinDigits = pinDigits.dropLast(1)
+                    }
+                },
+                onClear = {
+                    pinDigits = ""
+                    viewModel.clearError()
+                }
             )
 
+            if (uiState.isBusy) {
+                Spacer(modifier = Modifier.height(16.dp))
+                CircularProgressIndicator(strokeWidth = 2.dp)
+            }
+
             if (!uiState.errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = uiState.errorMessage.orEmpty(),
                     color = MaterialTheme.colorScheme.error,
@@ -102,17 +136,13 @@ fun MainAuthScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = submit,
-                enabled = !uiState.isBusy && uiState.throttleSecondsRemaining == 0L,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (uiState.isBusy) {
-                    CircularProgressIndicator(strokeWidth = 2.dp)
-                } else {
-                    Text("Authenticate")
+            if (onBackToGame != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(onClick = {
+                    pinDigits = ""
+                    onBackToGame()
+                }) {
+                    Text("Return to Game")
                 }
             }
         }

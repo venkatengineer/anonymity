@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
@@ -32,6 +32,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,10 +54,13 @@ import kotlin.math.abs
 @Composable
 fun DecoyGameScreen(
     viewModel: DecoyGameViewModel,
-    onExitToLock: () -> Unit
+    onOpenSecretAuth: () -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+
+    var iconTapCount by remember { mutableIntStateOf(0) }
+    var lastIconTapMs by remember { mutableLongStateOf(0L) }
 
     fun triggerMove(dir: MoveDirection) {
         val moved = viewModel.move(dir)
@@ -67,6 +72,30 @@ fun DecoyGameScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    // Subtle puzzle icon above the game: tapping 3 times opens the numeric PIN pad
+                    IconButton(onClick = {
+                        val now = System.currentTimeMillis()
+                        val nextCount = if (now - lastIconTapMs <= SECRET_TAP_WINDOW_MS) {
+                            iconTapCount + 1
+                        } else {
+                            1
+                        }
+                        lastIconTapMs = now
+                        if (nextCount >= 3) {
+                            iconTapCount = 0
+                            onOpenSecretAuth()
+                        } else {
+                            iconTapCount = nextCount
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Extension,
+                            contentDescription = "Puzzle mode",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 title = { Text("Prism Merge 2048") },
                 actions = {
                     IconButton(onClick = { viewModel.toggleHaptics() }) {
@@ -82,9 +111,6 @@ fun DecoyGameScreen(
                     }
                     IconButton(onClick = { viewModel.newGame() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Restart")
-                    }
-                    IconButton(onClick = { viewModel.exitGame(onExitToLock) }) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Exit")
                     }
                 }
             )
@@ -168,7 +194,6 @@ fun DecoyGameScreen(
                 )
             }
 
-            // Accessible directional pad alongside swipe
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -187,6 +212,8 @@ fun DecoyGameScreen(
         }
     }
 }
+
+private const val SECRET_TAP_WINDOW_MS = 2_500L
 
 @Composable
 private fun ScoreCard(label: String, value: Int, modifier: Modifier = Modifier) {

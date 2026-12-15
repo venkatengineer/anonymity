@@ -105,8 +105,8 @@ class VaultStorageAndDatabaseTest {
 
     @Test
     fun notesCrud_persistsEncryptedAcrossDbRestart_andNeverStoresPlaintext() = runTest {
-        authManager.registerCredential(CredentialType.VAULT, "vault-master-pass".toCharArray())
-        val cap1 = (authManager.unlockVault("vault-master-pass".toCharArray()) as AuthResult.VaultUnlocked).capability
+        authManager.registerCredential(CredentialType.VAULT, "4444".toCharArray())
+        val cap1 = (authManager.unlockVault("4444".toCharArray()) as AuthResult.VaultUnlocked).capability
 
         val created = vaultRepo.createNote(cap1, "Secret Title", "Top secret body 12345")
         val blobFile = File(context.filesDir, "vault_blobs/${created.itemId}.vblob")
@@ -139,7 +139,7 @@ class VaultStorageAndDatabaseTest {
         assertThat(lockedRejected).isTrue()
 
         // Re-unlock with Vault password and read note
-        val cap2 = (authManager.unlockVault("vault-master-pass".toCharArray()) as AuthResult.VaultUnlocked).capability
+        val cap2 = (authManager.unlockVault("4444".toCharArray()) as AuthResult.VaultUnlocked).capability
         val readBack = vaultRepo.readNote(cap2, created.itemId)
         assertThat(readBack.title).isEqualTo("Updated Title")
         assertThat(readBack.content).isEqualTo("Updated secret content")
@@ -152,8 +152,8 @@ class VaultStorageAndDatabaseTest {
 
     @Test
     fun photoImport_encryptsBytesWithoutPlaintextFiles_andSupportsDekRotation() = runTest {
-        authManager.registerCredential(CredentialType.VAULT, "vault-photo-pass".toCharArray())
-        val cap = (authManager.unlockVault("vault-photo-pass".toCharArray()) as AuthResult.VaultUnlocked).capability
+        authManager.registerCredential(CredentialType.VAULT, "5555".toCharArray())
+        val cap = (authManager.unlockVault("5555".toCharArray()) as AuthResult.VaultUnlocked).capability
 
         val fakePng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 10, 20, 30, 40, 50)
         val summary = vaultRepo.importPhoto(cap, "passport.png", "image/png", fakePng.copyOf())
@@ -179,8 +179,8 @@ class VaultStorageAndDatabaseTest {
 
     @Test
     fun corruptedEncryptedFile_rejectedOnRead() = runTest {
-        authManager.registerCredential(CredentialType.VAULT, "vault-corrupt-pass".toCharArray())
-        val cap = (authManager.unlockVault("vault-corrupt-pass".toCharArray()) as AuthResult.VaultUnlocked).capability
+        authManager.registerCredential(CredentialType.VAULT, "6666".toCharArray())
+        val cap = (authManager.unlockVault("6666".toCharArray()) as AuthResult.VaultUnlocked).capability
 
         val created = vaultRepo.createNote(cap, "Corrupt Me", "Original text")
         val blobFile = File(context.filesDir, "vault_blobs/${created.itemId}.vblob")

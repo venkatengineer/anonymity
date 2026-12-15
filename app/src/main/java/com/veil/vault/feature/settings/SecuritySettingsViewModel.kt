@@ -88,10 +88,11 @@ class SecuritySettingsViewModel @Inject constructor(
         viewModelScope.launch {
             val res = authManager.rotateVaultPassword(currentPwd, newPwd)
             _feedbackMessage.value = when (res) {
-                CredentialRegistrationResult.Success -> "Vault password rotated and VMK re-wrapped."
-                CredentialRegistrationResult.CurrentPasswordMismatch -> "Current vault password is incorrect."
-                CredentialRegistrationResult.DuplicatePasswordNotAllowed -> "New password cannot match another credential."
-                is CredentialRegistrationResult.PasswordTooShort -> "Minimum ${res.minLength} characters required."
+                CredentialRegistrationResult.Success -> "Vault PIN rotated and VMK re-wrapped."
+                CredentialRegistrationResult.CurrentPasswordMismatch -> "Current vault PIN is incorrect."
+                CredentialRegistrationResult.DuplicatePasswordNotAllowed -> "New PIN cannot match another credential."
+                is CredentialRegistrationResult.InvalidPinFormat -> "PIN must be ${res.requiredDigits} numeric digits (0-9)."
+                is CredentialRegistrationResult.PasswordTooShort -> "Minimum ${res.minLength} digits required."
                 CredentialRegistrationResult.WipeInProgress -> "Emergency wipe in progress."
             }
         }

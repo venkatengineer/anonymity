@@ -73,16 +73,16 @@ Android Keystore (Non-exportable AES-256-GCM wrapping key; StrongBox/TEE when av
 
 ## 3. Authentication & Session Boundaries
 
-1. **Launch Authentication (`AuthManager.authenticateLaunch`):**
-   - Evaluates Argon2id + constant-time `MessageDigest.isEqual` across `BROWSER`, `GAME`, and `WIPE` slots (never `VAULT`).
-   - Performs dummy Argon2id work for unconfigured slots so timing does not leak which credential types exist.
-   - Grants only an `AppSessionToken` (`LaunchRoute`). Never grants `VaultAccessCapability`.
-2. **Vault Authentication (`AuthManager.unlockVault`):**
-   - Evaluates only `CredentialType.VAULT` with independent throttling counters.
-   - Derives `Vault-KEK`, unwraps `VMK`, and creates a `VaultKeyMaterial` + `VaultAccessCapability` in `SessionManager`.
+1. **Disguised Entry & 3-Tap Numpad Trigger:**
+   - Once all 4 PINs are configured, app startup lands directly on `DecoyGameScreen` (`DECOY_GAME`) without prompting for a PIN.
+   - Tapping the puzzle icon in `DecoyGameScreen`'s top bar 3 times within 2.5 seconds opens the 4-digit numeric PIN pad (`MAIN_AUTH`).
+2. **Numpad & Isolation Routing (`AuthManager.authenticatePinEntry`, `authenticateLaunch`, `unlockVault`):**
+   - Evaluates Argon2id + constant-time `MessageDigest.isEqual` across all credential slots without short-circuiting.
+   - `BROWSER`, `GAME`, and `WIPE` PINs issue only an `AppSessionToken` (`LaunchRoute`) and keep `VaultSessionState` strictly `Locked`.
+   - `VAULT` PIN independently derives `Vault-KEK`, unwraps `VMK`, and issues `VaultAccessCapability` via `SessionManager.unlockVault(...)`.
 3. **Capability Enforcement:**
    - Every `VaultRepository` operation requires a live `VaultAccessCapability` checked inside `SessionManager.withAuthorizedVaultKey(...)`.
-   - Locking, backgrounding, inactivity timeout, or Motion Lock revokes the capability, wipes `VaultKeyMaterial` in RAM, clears `VaultViewModel` state, and pops Compose navigation out of protected destinations.
+   - Locking, backgrounding, inactivity timeout, or Motion Lock revokes the capability, wipes `VaultKeyMaterial` in RAM, clears `VaultViewModel` state, and returns navigation to `DECOY_GAME`.
 
 ---
 

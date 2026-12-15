@@ -26,8 +26,9 @@ PROJECT VEIL is a native Android privacy and encrypted vault application built w
 ## Feature Summary
 
 ### Phase 1 — Core & Secure Storage
-- **Four Independent Credentials:** `BROWSER`, `GAME`, `WIPE`, and `VAULT` with unique 256-bit salts, Argon2id verifiers, constant-time comparisons, duplicate-password rejection, and configurable exponential-backoff throttling.
-- **Independent Vault Access:** Launch credentials (`BROWSER`, `GAME`, `WIPE`) never unlock the Vault. Vault unlocking uses a separate Argon2id-derived KEK layer on top of Android Keystore.
+- **Four Independent 4-Digit Numeric PINs:** `BROWSER`, `GAME`, `WIPE`, and `VAULT` (4 digits `0-9` each) with unique 256-bit salts, Argon2id verifiers, constant-time comparisons, duplicate-PIN rejection, and persistent exponential-backoff throttling.
+- **Disguised Decoy Launch & 3-Tap Trigger:** After setup, launching the app opens directly into the Decoy Game with no password prompt. Tapping the puzzle icon in the game's top bar 3 times opens the numeric PIN pad to route to **Vault**, **Browser**, **Decoy Game**, or **Full Delete (Emergency Wipe)**.
+- **Independent Vault Access:** Browser/Game/Wipe PINs never unlock the Vault. Unlocking the Vault requires the independent Vault PIN and derives a separate Argon2id-backed KEK layer on top of Android Keystore.
 - **Envelope Encryption Key Hierarchy:** `Android Keystore -> Application Root Key (ARK) -> Vault Master Key (VMK) -> Individual Per-Item DEKs`.
 - **Encrypted Notes & Photos:** Create/read/edit/delete encrypted notes; import photos via Photo Picker or Storage Access Framework; encrypt bytes before writing opaque `.vblob` files to app-private storage; decrypt only in RAM when unlocked (no plaintext disk thumbnails or cache files).
 - **SQLCipher Database:** Encrypted Room database with versioned schema export and no destructive migration fallback.

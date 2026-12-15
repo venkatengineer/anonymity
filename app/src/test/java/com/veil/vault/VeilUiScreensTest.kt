@@ -3,6 +3,7 @@ package com.veil.vault
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -16,6 +17,7 @@ import com.veil.vault.core.crypto.Argon2Params
 import com.veil.vault.core.crypto.BouncyCastleArgon2KeyDerivator
 import com.veil.vault.core.crypto.KeyHierarchyManager
 import com.veil.vault.core.database.VeilDatabase
+import com.veil.vault.core.database.entities.CredentialType
 import com.veil.vault.core.decoy.DecoyGameEngine
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.wipe.WipeStateStore
@@ -30,6 +32,7 @@ import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
 import com.veil.vault.ui.theme.VeilTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -46,6 +49,7 @@ class VeilUiScreensTest {
 
     private lateinit var context: Context
     private lateinit var db: VeilDatabase
+    private lateinit var authManager: AuthManager
     private lateinit var authViewModel: AuthViewModel
     private lateinit var decoyViewModel: DecoyGameViewModel
 
@@ -62,7 +66,7 @@ class VeilUiScreensTest {
             aesGcmCipher = aes,
             keyRegistryDaoProvider = Provider { db.keyRegistryDao() }
         )
-        val authManager = AuthManager(
+        authManager = AuthManager(
             credentialDaoProvider = Provider { db.credentialDao() },
             securityConfigDaoProvider = Provider { db.securityConfigDao() },
             passwordKeyDerivator = BouncyCastleArgon2KeyDerivator(
@@ -112,7 +116,7 @@ class VeilUiScreensTest {
     }
 
     @Test
-    fun credentialSetupScreen_andMainAuthScreen_renderAndSubmit() {
+    fun credentialSetupScreen_enforcesFourDigitNumericConfirmation() {
         composeRule.setContent {
             VeilTheme {
                 CredentialSetupScreen(
@@ -123,42 +127,62 @@ class VeilUiScreensTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Create Credentials").assertIsDisplayed()
-        composeRule.onNodeWithText("Browser Launch Password").performTextInput("browser-11")
-        composeRule.onNodeWithText("Decoy Game Launch Password").performTextInput("game-2222")
-        composeRule.onNodeWithText("Emergency Wipe Password").performTextInput("wipe-3333")
-        composeRule.onNodeWithText("Private Vault Password").performTextInput("vault-444")
-        composeRule.onNodeWithText("Confirm Private Vault Password").performScrollTo().performTextInput("mismatch")
+        composeRule.onNodeWithText("Create 4-Digit PINs").assertIsDisplayed()
+        composeRule.onNodeWithText("Browser 4-Digit PIN").performTextInput("1111")
+        composeRule.onNodeWithText("Decoy Game 4-Digit PIN").performTextInput("2222")
+        composeRule.onNodeWithText("Emergency Wipe (Full Delete) 4-Digit PIN").performTextInput("3333")
+        composeRule.onNodeWithText("Private Vault 4-Digit PIN").performTextInput("4444")
+        composeRule.onNodeWithText("Confirm Private Vault 4-Digit PIN").performScrollTo().performTextInput("9999")
         composeRule.onNodeWithText("Derive Keys & Complete Setup").performScrollTo().performClick()
-        composeRule.onNodeWithText("Vault password confirmation does not match.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Vault PIN confirmation does not match.").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun mainAuthScreen_rendersWithoutCredentialHints() {
+    fun mainAuthScreen_numpadRoutesFourDigitVaultPin() = runTest {
+        authManager.registerCredential(CredentialType.VAULT, "4444".toCharArray())
+        var vaultOpened = false
         composeRule.setContent {
             VeilTheme {
                 MainAuthScreen(
                     viewModel = authViewModel,
                     onAuthenticatedBrowser = {},
                     onAuthenticatedGame = {},
+                    onAuthenticatedVault = { vaultOpened = true },
                     onAuthenticatedWipe = {}
                 )
             }
         }
         composeRule.onNodeWithText("PROJECT VEIL").assertIsDisplayed()
-        composeRule.onNodeWithText("Access Password").assertIsDisplayed()
-        composeRule.onNodeWithText("Authenticate").assertIsDisplayed()
+        repeat(4) {
+            composeRule.onNodeWithText("4").performScrollTo().performClick()
+        }
+        composeRule.waitForIdle()
+        assertThat(vaultOpened).isTrue()
     }
 
     @Test
-    fun decoyGameScreen_rendersStandaloneGameWithoutVaultExposure() {
+    fun decoyGameScreen_requiresThreeIconTapsToOpenNumpad() {
+        var secretAuthOpenedCount = 0
         composeRule.setContent {
             VeilTheme {
-                DecoyGameScreen(viewModel = decoyViewModel, onExitToLock = {})
+                DecoyGameScreen(
+                    viewModel = decoyViewModel,
+                    onOpenSecretAuth = { secretAuthOpenedCount++ }
+                )
             }
         }
         composeRule.onNodeWithText("Prism Merge 2048").assertIsDisplayed()
         composeRule.onNodeWithText("New Puzzle").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Vault").assertDoesNotExist()
+
+        // 1 tap and 2 taps must NOT open the PIN pad
+        composeRule.onNodeWithContentDescription("Puzzle mode").performClick()
+        assertThat(secretAuthOpenedCount).isEqualTo(0)
+        composeRule.onNodeWithContentDescription("Puzzle mode").performClick()
+        assertThat(secretAuthOpenedCount).isEqualTo(0)
+
+        // 3rd tap opens the PIN pad
+        composeRule.onNodeWithContentDescription("Puzzle mode").performClick()
+        assertThat(secretAuthOpenedCount).isEqualTo(1)
     }
 }
