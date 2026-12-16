@@ -6,6 +6,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.veil.vault.core.security.SystemDialogInFlightGuard
+import com.veil.vault.core.vpn.FreeDnsResolver
+import com.veil.vault.core.vpn.FreeDnsShieldStatus
+import com.veil.vault.core.vpn.VeilFreeDnsVpnService
 import com.veil.vault.domain.repository.SecuritySettingsRepository
 import com.veil.vault.domain.repository.VpnManager
 import com.veil.vault.domain.repository.VpnProfileInput
@@ -30,6 +33,10 @@ class VpnViewModel @Inject constructor(
 ) : ViewModel() {
 
     val status: StateFlow<VpnStatusSnapshot> = vpnManager.status
+    val freeDnsStatus: StateFlow<FreeDnsShieldStatus> = VeilFreeDnsVpnService.shieldStatus
+
+    private val _selectedFreeDnsResolver = MutableStateFlow(FreeDnsResolver.QUAD9)
+    val selectedFreeDnsResolver: StateFlow<FreeDnsResolver> = _selectedFreeDnsResolver.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -92,14 +99,37 @@ class VpnViewModel @Inject constructor(
         systemDialogGuard.markSystemDialogLaunched()
     }
 
-    fun onSystemDialogResult(granted: Boolean, retryConnect: Boolean) {
+    fun onSystemDialogResult(granted: Boolean, retryConnect: Boolean, startFreeDnsAfterGrant: Boolean = false) {
         systemDialogGuard.clear()
         vpnManager.refreshPermissionState()
-        if (granted && retryConnect) {
-            connect()
-        } else if (!granted) {
+        if (granted) {
+            if (startFreeDnsAfterGrant) {
+                startFreeDnsShield()
+            } else if (retryConnect) {
+                connect()
+            }
+        } else {
             _message.value = "Android VPN authorization was denied or canceled."
         }
+    }
+
+    fun selectFreeDnsResolver(resolver: FreeDnsResolver) {
+        _selectedFreeDnsResolver.value = resolver
+    }
+
+    fun startFreeDnsShield() {
+        viewModelScope.launch {
+            if (vpnManager.status.value.isTrafficProtected) {
+                vpnManager.disconnect()
+            }
+            VeilFreeDnsVpnService.start(appContext, _selectedFreeDnsResolver.value)
+            _message.value = "Started free ${_selectedFreeDnsResolver.value.displayName} shield."
+        }
+    }
+
+    fun stopFreeDnsShield() {
+        VeilFreeDnsVpnService.stop(appContext)
+        _message.value = "Stopped Free Encrypted DNS Shield."
     }
 
     fun connect() {

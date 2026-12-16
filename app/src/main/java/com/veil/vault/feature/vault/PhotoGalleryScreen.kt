@@ -1,5 +1,6 @@
 package com.veil.vault.feature.vault
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,9 +22,9 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -49,11 +50,21 @@ fun PhotoGalleryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    BackHandler {
+        if (uiState.viewingPhotoBitmap != null) {
+            viewModel.closePhotoViewer()
+        } else {
+            onBack()
+        }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             viewModel.importPhotoFromUri(uri)
+        } else {
+            viewModel.onPickerReturned()
         }
     }
 
@@ -62,6 +73,8 @@ fun PhotoGalleryScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.importPhotoFromUri(uri)
+        } else {
+            viewModel.onPickerReturned()
         }
     }
 
@@ -101,6 +114,7 @@ fun PhotoGalleryScreen(
             ) {
                 Button(
                     onClick = {
+                        viewModel.onLaunchingPicker()
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
@@ -112,7 +126,10 @@ fun PhotoGalleryScreen(
                     Text("  Photo Picker")
                 }
                 OutlinedButton(
-                    onClick = { safDocumentLauncher.launch(arrayOf("image/*")) },
+                    onClick = {
+                        viewModel.onLaunchingPicker()
+                        safDocumentLauncher.launch(arrayOf("image/*"))
+                    },
                     enabled = !uiState.isBusy,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -122,7 +139,14 @@ fun PhotoGalleryScreen(
             }
 
             if (uiState.isBusy) {
-                CircularProgressIndicator()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = "Encrypting or decrypting image in RAM...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             if (!uiState.errorMessage.isNullOrBlank()) {

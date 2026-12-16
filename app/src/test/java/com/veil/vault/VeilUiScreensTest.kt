@@ -29,9 +29,11 @@ import com.veil.vault.core.network.security.AndroidRouterIntegrationAdapter
 import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VeilAppStateController
+import com.veil.vault.core.storage.EncryptedFileStorage
 import com.veil.vault.core.wipe.WipeStateStore
 import com.veil.vault.data.repository.NetworkGuardianRepositoryImpl
 import com.veil.vault.data.repository.SecuritySettingsRepositoryImpl
+import com.veil.vault.data.repository.VaultRepositoryImpl
 import com.veil.vault.feature.authentication.AuthViewModel
 import com.veil.vault.feature.authentication.CredentialSetupScreen
 import com.veil.vault.feature.authentication.InitialSetupScreen
@@ -44,10 +46,13 @@ import com.veil.vault.feature.networkguardian.bluetooth.BluetoothGuardianScreen
 import com.veil.vault.feature.networkguardian.dashboard.NetworkGuardianDashboardScreen
 import com.veil.vault.feature.networkguardian.devices.DeviceSelectionScreen
 import com.veil.vault.feature.networkguardian.wifi.WifiGuardianScreen
+import com.veil.vault.feature.vault.PhotoGalleryScreen
+import com.veil.vault.feature.vault.VaultViewModel
 import com.veil.vault.testutil.FakeTimeProvider
 import com.veil.vault.testutil.InMemoryRootKeyStore
 import com.veil.vault.testutil.createInMemoryVeilDatabase
 import com.veil.vault.ui.components.RadioWarningDialog
+import com.veil.vault.ui.components.VeilPinPad
 import com.veil.vault.ui.theme.VeilTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -318,27 +323,110 @@ class VeilUiScreensTest {
     }
 
     @Test
-    fun radioWarningDialog_displaysWhenWifiOrBluetoothIsOnAndCanDismiss() {
+    fun radioWarningDialog_displaysWhenWifiBluetoothOrLocationIsOnAndCanDismiss() {
         var dismissed = false
-        assertThat(RadioExposureState(wifiEnabled = false, bluetoothEnabled = false).buildWarningMessage()).isNull()
+        assertThat(RadioExposureState(wifiEnabled = false, bluetoothEnabled = false, locationEnabled = false).buildWarningMessage()).isNull()
         assertThat(RadioExposureState(wifiEnabled = true, bluetoothEnabled = false).buildWarningMessage()).contains("Wi-Fi is turned on")
         assertThat(RadioExposureState(wifiEnabled = false, bluetoothEnabled = true).buildWarningMessage()).contains("Bluetooth is turned on")
+        assertThat(RadioExposureState(locationEnabled = true).buildWarningMessage()).contains("System Location is turned on")
 
         composeRule.setContent {
             VeilTheme {
                 RadioWarningDialog(
-                    radioState = RadioExposureState(wifiEnabled = true, bluetoothEnabled = true),
+                    radioState = RadioExposureState(wifiEnabled = true, bluetoothEnabled = true, locationEnabled = true),
                     onOpenWifiSettings = {},
                     onOpenBluetoothSettings = {},
+                    onOpenLocationSettings = {},
                     onDismiss = { dismissed = true }
                 )
             }
         }
         composeRule.onNodeWithText("Connectivity Warning").assertIsDisplayed()
-        composeRule.onNodeWithText("Wi-Fi and Bluetooth are turned on", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Wi-Fi, Bluetooth, and System Location are turned on", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Wi-Fi Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Bluetooth Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Location Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Dismiss").performClick()
         assertThat(dismissed).isTrue()
+    }
+
+    @Test
+    fun pinPad_updatesDigitsImmediatelyOnRapidTapAndBackspace() {
+        var digits = ""
+        composeRule.setContent {
+            VeilTheme {
+                val count = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                VeilPinPad(
+                    pinLength = 4,
+                    enteredCount = count.intValue,
+                    enabled = true,
+                    onDigit = { ch ->
+                        digits += ch
+                        count.intValue = digits.length
+                    },
+                    onBackspace = {
+                        if (digits.isNotEmpty()) {
+                            digits = digits.dropLast(1)
+                            count.intValue = digits.length
+                        }
+                    },
+                    onClear = {
+                        digits = ""
+                        count.intValue = 0
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Digit 1").performClick()
+        composeRule.onNodeWithContentDescription("Digit 9").performClick()
+        composeRule.onNodeWithContentDescription("Digit 7").performClick()
+        composeRule.onNodeWithContentDescription("3 of 4 PIN digits entered").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Backspace").performClick()
+        composeRule.onNodeWithContentDescription("2 of 4 PIN digits entered").assertIsDisplayed()
+        assertThat(digits).isEqualTo("19")
+    }
+
+    @Test
+    fun photoGalleryScreen_backActionReturnsWithoutBlockingOrCrashing() {
+        val fakeTime = FakeTimeProvider()
+        val aes = AesGcmCipher()
+        val sessionMgr = SessionManager(fakeTime)
+        val wipeStore = WipeStateStore(context)
+        val keyHierarchy = KeyHierarchyManager(
+            rootKeyStore = InMemoryRootKeyStore(aes),
+            aesGcmCipher = aes,
+            keyRegistryDaoProvider = Provider { db.keyRegistryDao() }
+        )
+        val vaultRepo = VaultRepositoryImpl(
+            vaultItemDaoProvider = Provider { db.vaultItemDao() },
+            keyHierarchyManager = keyHierarchy,
+            aesGcmCipher = aes,
+            encryptedFileStorage = EncryptedFileStorage(context, aes),
+            sessionManager = sessionMgr,
+            timeProvider = fakeTime,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+        val vaultVm = VaultViewModel(
+            appContext = context,
+            authManager = authManager,
+            sessionManager = sessionMgr,
+            appStateController = VeilAppStateController(sessionMgr, wipeStore),
+            vaultRepository = vaultRepo,
+            systemDialogGuard = SystemDialogInFlightGuard(fakeTime)
+        )
+        var backedOut = 0
+        composeRule.setContent {
+            VeilTheme {
+                PhotoGalleryScreen(
+                    viewModel = vaultVm,
+                    onBack = { backedOut++ },
+                    onLocked = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Encrypted Photos").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        assertThat(backedOut).isEqualTo(1)
     }
 }

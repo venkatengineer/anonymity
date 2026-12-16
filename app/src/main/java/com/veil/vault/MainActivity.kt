@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                             appStateController = appStateController
                         )
 
-                        if (radioState.anyRadioEnabled &&
+                        if (radioState.anyExposureActive &&
                             !dismissedRadioWarning &&
                             currentAppState != VeilAppState.WIPE_PENDING &&
                             currentAppState != VeilAppState.POST_WIPE_GALLERY
@@ -125,6 +125,10 @@ class MainActivity : ComponentActivity() {
                                 onOpenBluetoothSettings = {
                                     systemDialogInFlightGuard.markSystemDialogLaunched()
                                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                                },
+                                onOpenLocationSettings = {
+                                    systemDialogInFlightGuard.markSystemDialogLaunched()
+                                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                                 },
                                 onDismiss = { dismissedRadioWarning = true }
                             )

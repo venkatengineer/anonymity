@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.veil.vault.core.authentication.AuthManager
 import com.veil.vault.core.authentication.AuthResult
 import com.veil.vault.core.crypto.MemoryCleaner
+import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.SessionManager
 import com.veil.vault.core.session.VaultLockedException
 import com.veil.vault.core.session.VaultSessionState
@@ -50,7 +51,8 @@ class VaultViewModel @Inject constructor(
     private val authManager: AuthManager,
     private val sessionManager: SessionManager,
     private val appStateController: VeilAppStateController,
-    private val vaultRepository: VaultRepository
+    private val vaultRepository: VaultRepository,
+    private val systemDialogGuard: SystemDialogInFlightGuard
 ) : ViewModel() {
 
     val vaultSessionState: StateFlow<VaultSessionState> = sessionManager.vaultSessionState
@@ -201,7 +203,16 @@ class VaultViewModel @Inject constructor(
         }
     }
 
+    fun onLaunchingPicker() {
+        systemDialogGuard.markSystemDialogLaunched()
+    }
+
+    fun onPickerReturned() {
+        systemDialogGuard.clear()
+    }
+
     fun importPhotoFromUri(uri: Uri) {
+        systemDialogGuard.clear()
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isBusy = true, errorMessage = null)
             try {
@@ -244,7 +255,6 @@ class VaultViewModel @Inject constructor(
                         errorMessage = "Decrypted bytes are not a valid image."
                     )
                 } else {
-                    _uiState.value.viewingPhotoBitmap?.recycle()
                     _uiState.value = _uiState.value.copy(
                         isBusy = false,
                         viewingPhotoLabel = content.displayLabel,
@@ -263,7 +273,6 @@ class VaultViewModel @Inject constructor(
     }
 
     fun closePhotoViewer() {
-        _uiState.value.viewingPhotoBitmap?.recycle()
         _uiState.value = _uiState.value.copy(viewingPhotoLabel = null, viewingPhotoBitmap = null)
     }
 
@@ -330,7 +339,6 @@ class VaultViewModel @Inject constructor(
     }
 
     private fun clearAllDecryptedMemory() {
-        _uiState.value.viewingPhotoBitmap?.recycle()
         _uiState.value = VaultUiState(isUnlocked = false)
     }
 

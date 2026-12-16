@@ -2,7 +2,8 @@ package com.veil.vault.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -15,11 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.veil.vault.core.network.monitoring.RadioExposureState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RadioWarningDialog(
     radioState: RadioExposureState,
     onOpenWifiSettings: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val message = radioState.buildWarningMessage() ?: return
@@ -38,7 +41,10 @@ fun RadioWarningDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(message, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (radioState.wifiEnabled) {
                         OutlinedButton(onClick = onOpenWifiSettings) {
                             Text("Wi-Fi Settings")
@@ -47,6 +53,11 @@ fun RadioWarningDialog(
                     if (radioState.bluetoothEnabled) {
                         OutlinedButton(onClick = onOpenBluetoothSettings) {
                             Text("Bluetooth Settings")
+                        }
+                    }
+                    if (radioState.locationEnabled) {
+                        OutlinedButton(onClick = onOpenLocationSettings) {
+                            Text("Location Settings")
                         }
                     }
                 }

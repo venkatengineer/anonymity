@@ -41,6 +41,7 @@ import com.veil.vault.domain.model.GuardianBluetoothDevice
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
 import com.veil.vault.ui.components.SecurityNoticeCard
 import com.veil.vault.ui.components.StatusPill
+import com.veil.vault.ui.components.VeilContextualProgress
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -173,6 +174,11 @@ fun BluetoothGuardianScreen(
                             btDiscoveryStatus.notes.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isScanning) {
+                        VeilContextualProgress(
+                            label = "Scanning BLE & Classic radios • ${devices.size} device(s) visible"
                         )
                     }
                     Row(

@@ -21,6 +21,7 @@ import com.veil.vault.core.session.VeilAppState
 import com.veil.vault.core.session.VeilAppStateController
 import com.veil.vault.core.wipe.WipeStateStore
 import com.veil.vault.core.vpn.AndroidVpnPermissionManager
+import com.veil.vault.core.vpn.DnsPacketCodec
 import com.veil.vault.core.vpn.WireGuardConfigValidator
 import com.veil.vault.core.vpn.WireGuardVpnManager
 import com.veil.vault.data.repository.ApprovedDeviceRepositoryImpl
@@ -340,5 +341,41 @@ class Phase2PrivacyModulesTest {
         assertThat(sessionManager.isAppSessionValid()).isFalse()
         assertThat(stateController.appState.value).isEqualTo(VeilAppState.DECOY_GAME)
         assertThat(wipeStore.isWipePending()).isFalse()
+    }
+
+    @Test
+    fun dnsPacketCodec_parsesIpv4UdpDnsQueryAndComputesValidResponseChecksums() {
+        val dnsQueryPayload = byteArrayOf(0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+        val udpLen = 8 + dnsQueryPayload.size
+        val totalLen = 20 + udpLen
+        val packet = ByteArray(totalLen)
+        packet[0] = 0x45.toByte()
+        packet[2] = ((totalLen ushr 8) and 0xFF).toByte()
+        packet[3] = (totalLen and 0xFF).toByte()
+        packet[9] = 17.toByte()
+        // src = 10.120.0.2, dst = 10.120.0.1
+        packet[12] = 10; packet[13] = 120; packet[14] = 0; packet[15] = 2
+        packet[16] = 10; packet[17] = 120; packet[18] = 0; packet[19] = 1
+        // srcPort = 43210 (0xA8CA), dstPort = 53 (0x0035)
+        packet[20] = 0xA8.toByte(); packet[21] = 0xCA.toByte()
+        packet[22] = 0x00; packet[23] = 0x35
+        packet[24] = ((udpLen ushr 8) and 0xFF).toByte()
+        packet[25] = (udpLen and 0xFF).toByte()
+        System.arraycopy(dnsQueryPayload, 0, packet, 28, dnsQueryPayload.size)
+
+        val parsed = DnsPacketCodec.parseIpv4UdpDnsQuery(packet, totalLen)!!
+        assertThat(parsed.srcPort).isEqualTo(43210)
+        assertThat(parsed.dstPort).isEqualTo(53)
+        assertThat(parsed.dnsPayload).isEqualTo(dnsQueryPayload)
+
+        val fakeReplyPayload = byteArrayOf(0x12, 0x34, 0x81.toByte(), 0x80.toByte(), 0x00, 0x01)
+        val respPacket = DnsPacketCodec.buildIpv4UdpDnsResponse(parsed, fakeReplyPayload)
+        // IPv4 header checksum verified to 0 when summed across full 20-byte header
+        assertThat(DnsPacketCodec.computeChecksum(respPacket, 0, 20)).isEqualTo(0)
+        // Src and Dst IPs swapped: src = 10.120.0.1, dst = 10.120.0.2
+        assertThat(respPacket[15].toInt() and 0xFF).isEqualTo(1)
+        assertThat(respPacket[19].toInt() and 0xFF).isEqualTo(2)
+        // Payload matches reply
+        assertThat(respPacket.copyOfRange(28, respPacket.size)).isEqualTo(fakeReplyPayload)
     }
 }

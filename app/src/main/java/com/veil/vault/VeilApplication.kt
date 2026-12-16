@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.veil.vault.core.network.monitoring.RadioExposureMonitor
 import com.veil.vault.core.security.SecurityAuditLogger
 import com.veil.vault.core.security.SystemDialogInFlightGuard
 import com.veil.vault.core.session.SessionManager
@@ -31,6 +32,7 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
     @Inject lateinit var motionDetectionManager: MotionDetectionManager
     @Inject lateinit var wipeManager: WipeManager
     @Inject lateinit var systemDialogGuard: SystemDialogInFlightGuard
+    @Inject lateinit var radioExposureMonitor: RadioExposureMonitor
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -85,6 +87,8 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
             SecurityAuditLogger.event("Lifecycle", "Deferred background lock during OS consent dialog")
             return
         }
+        // Automatically drop granted Location permissions on process close (Android 13+)
+        radioExposureMonitor.scheduleAutoRevokeLocationPermission()
         // Synchronously invalidate active private UI and return state to DECOY_GAME cover
         appStateController.onAppBackgrounded()
         appScope.launch {

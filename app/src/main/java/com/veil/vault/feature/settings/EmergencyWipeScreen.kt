@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veil.vault.domain.repository.WipeStatus
 import com.veil.vault.ui.components.SecurityNoticeCard
+import com.veil.vault.ui.components.VeilContextualProgress
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -100,7 +101,7 @@ fun EmergencyWipeScreen(
                     }
                 }
                 is WipeStatus.InProgress -> {
-                    CircularProgressIndicator()
+                    VeilContextualProgress(label = "Performing cryptographic erasure (${s.stage.name})...")
                 }
                 is WipeStatus.CompletedReset -> {
                     // VeilAppStateController immediately routes to PostWipeGalleryScreen

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -23,6 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veil.vault.ui.components.SecurityNoticeCard
+import com.veil.vault.ui.components.VeilContextualProgress
 import com.veil.vault.ui.components.VeilPinField
 import com.veil.vault.ui.components.VeilTopBar
 
@@ -132,6 +132,10 @@ fun CredentialSetupScreen(
                 )
             }
 
+            if (uiState.isBusy) {
+                VeilContextualProgress(label = "Deriving Argon2id verifiers & wrapping root keys...")
+            }
+
             Button(
                 onClick = {
                     if (vaultPin != vaultConfirm) {
@@ -147,11 +151,7 @@ fun CredentialSetupScreen(
                 enabled = !uiState.isBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (uiState.isBusy) {
-                    CircularProgressIndicator(strokeWidth = 2.dp)
-                } else {
-                    Text("Derive Keys & Complete Setup")
-                }
+                Text(if (uiState.isBusy) "Securing Credentials..." else "Derive Keys & Complete Setup")
             }
         }
     }

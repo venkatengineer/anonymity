@@ -45,6 +45,7 @@ import com.veil.vault.domain.model.NetworkDevice
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
 import com.veil.vault.ui.components.SecurityNoticeCard
 import com.veil.vault.ui.components.StatusPill
+import com.veil.vault.ui.components.VeilContextualProgress
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -248,6 +249,15 @@ fun WifiGuardianScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (discoveryStatus.inProgress) {
+                        VeilContextualProgress(
+                            label = "Scanning LAN subnet & mDNS • ${devices.size} host(s) detected"
+                        )
+                    } else if (wifiApScanning) {
+                        VeilContextualProgress(
+                            label = "Scanning nearby Wi-Fi access points..."
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

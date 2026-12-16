@@ -1,7 +1,13 @@
 package com.veil.vault.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import com.veil.vault.ui.theme.VeilMotion
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,8 +62,18 @@ fun VeilNavGraph(
     val currentRoute = backStackEntry?.destination?.route
 
     val appState by appStateController.appState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val navAnimMs = remember(context) {
+        if (VeilMotion.isReducedMotion(context)) 0 else VeilMotion.NAV_MS
+    }
     var autoTriggerWipe by remember {
         mutableStateOf(initialAppState == VeilAppState.WIPE_PENDING)
+    }
+
+    fun safePopFrom(expectedRoute: String) {
+        if (navController.currentDestination?.route == expectedRoute) {
+            navController.popBackStack()
+        }
     }
 
     val startDestination = when (initialAppState) {
@@ -133,7 +149,29 @@ fun VeilNavGraph(
 
     NavHost(
         navController = navController,
-        startDestination = startDestination
+        startDestination = startDestination,
+        enterTransition = {
+            fadeIn(animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing)) +
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing),
+                    initialOffset = { it / 8 }
+                )
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing))
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing)) +
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                    animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing),
+                    initialOffset = { it / 8 }
+                )
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(navAnimMs, easing = VeilMotion.StandardEasing))
+        }
     ) {
         composable(VeilRoutes.INITIAL_SETUP) {
             InitialSetupScreen(
@@ -246,19 +284,25 @@ fun VeilNavGraph(
         }
 
         composable(VeilRoutes.VAULT_NOTES) {
-            val vaultVm: VaultViewModel = hiltViewModel()
+            val vaultEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.VAULT_HOME) }.getOrNull()
+            }
+            val vaultVm: VaultViewModel = if (vaultEntry != null) hiltViewModel(vaultEntry) else hiltViewModel()
             NotesScreen(
                 viewModel = vaultVm,
-                onBack = { navController.popBackStack() },
+                onBack = { safePopFrom(VeilRoutes.VAULT_NOTES) },
                 onLocked = { }
             )
         }
 
         composable(VeilRoutes.VAULT_PHOTOS) {
-            val vaultVm: VaultViewModel = hiltViewModel()
+            val vaultEntry = remember(it) {
+                runCatching { navController.getBackStackEntry(VeilRoutes.VAULT_HOME) }.getOrNull()
+            }
+            val vaultVm: VaultViewModel = if (vaultEntry != null) hiltViewModel(vaultEntry) else hiltViewModel()
             PhotoGalleryScreen(
                 viewModel = vaultVm,
-                onBack = { navController.popBackStack() },
+                onBack = { safePopFrom(VeilRoutes.VAULT_PHOTOS) },
                 onLocked = { }
             )
         }

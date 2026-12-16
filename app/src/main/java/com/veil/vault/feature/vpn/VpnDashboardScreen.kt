@@ -17,6 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -34,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.veil.vault.core.vpn.FreeDnsResolver
 import com.veil.vault.domain.repository.VpnConnectionState
 import com.veil.vault.domain.repository.VpnProfileInput
 import com.veil.vault.ui.components.SecurityNoticeCard
 import com.veil.vault.ui.components.StatusPill
+import com.veil.vault.ui.components.VeilContextualProgress
 import com.veil.vault.ui.components.VeilTopBar
 
 @Composable
@@ -46,17 +49,23 @@ fun VpnDashboardScreen(
     onBack: () -> Unit
 ) {
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val freeDnsStatus by viewModel.freeDnsStatus.collectAsStateWithLifecycle()
+    val selectedResolver by viewModel.selectedFreeDnsResolver.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var showPasteConfigDialog by remember { mutableStateOf(false) }
+    var pendingFreeDnsPerm by remember { mutableStateOf(false) }
 
     val vpnPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        val isDnsGrant = pendingFreeDnsPerm
+        pendingFreeDnsPerm = false
         viewModel.onSystemDialogResult(
             granted = result.resultCode == Activity.RESULT_OK,
-            retryConnect = true
+            retryConnect = !isDnsGrant,
+            startFreeDnsAfterGrant = isDnsGrant
         )
     }
 
@@ -113,12 +122,98 @@ fun VpnDashboardScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Built-in Free Encrypted DNS VPN Shield (zero account / zero cost)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (status.state == VpnConnectionState.CONNECTING || status.state == VpnConnectionState.RECONNECTING) {
+                        VeilContextualProgress(label = "Negotiating WireGuard tunnel...")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Free Encrypted DNS VPN Shield", style = MaterialTheme.typography.titleMedium)
+                        StatusPill(
+                            label = if (freeDnsStatus.isActive) "DNS SHIELD ON" else "OFF",
+                            isPositive = freeDnsStatus.isActive
+                        )
+                    }
+                    Text(
+                        text = "Built-in free Android VpnService using DNS-over-TLS (Quad9 / Cloudflare) with zero account or API key required. " +
+                            "Encrypts DNS lookups only (external IP is NOT masked; use WireGuard below for full-tunnel VPN).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FreeDnsResolver.entries.forEach { res ->
+                            FilterChip(
+                                selected = selectedResolver == res,
+                                onClick = { viewModel.selectFreeDnsResolver(res) },
+                                label = { Text(if (res == FreeDnsResolver.QUAD9) "Quad9 (9.9.9.9)" else "Cloudflare (1.1.1.1)") }
+                            )
+                        }
+                    }
+                    if (freeDnsStatus.isActive) {
+                        Text(
+                            text = "Resolver: ${freeDnsStatus.resolver.displayName} • Encrypted Queries: ${freeDnsStatus.forwardedQueries}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (!freeDnsStatus.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = freeDnsStatus.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (status.state == VpnConnectionState.CONNECTING || status.state == VpnConnectionState.RECONNECTING) {
+                        VeilContextualProgress(label = "Negotiating WireGuard tunnel...")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val intent = viewModel.prepareVpnPermission()
+                                if (intent != null) {
+                                    pendingFreeDnsPerm = true
+                                    viewModel.onLaunchingSystemDialog()
+                                    vpnPermLauncher.launch(intent)
+                                } else {
+                                    viewModel.startFreeDnsShield()
+                                }
+                            },
+                            enabled = !freeDnsStatus.isActive,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Enable Free DNS Shield")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.stopFreeDnsShield() },
+                            enabled = freeDnsStatus.isActive,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Stop Shield")
+                        }
+                    }
+                }
+            }
+
             // Status summary card
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (status.state == VpnConnectionState.CONNECTING || status.state == VpnConnectionState.RECONNECTING) {
+                        VeilContextualProgress(label = "Negotiating WireGuard tunnel...")
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

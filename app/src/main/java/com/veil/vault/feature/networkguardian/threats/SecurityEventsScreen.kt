@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veil.vault.domain.model.SecurityEventSeverity
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
 import com.veil.vault.ui.components.StatusPill
+import com.veil.vault.ui.components.VeilEmptyStateCard
 import com.veil.vault.ui.components.VeilTopBar
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -39,7 +40,11 @@ fun SecurityEventsScreen(
     val events by viewModel.securityEvents.collectAsStateWithLifecycle()
     var filterSeverity by remember { mutableStateOf<SecurityEventSeverity?>(null) }
 
-    val visibleEvents = events.filter { filterSeverity == null || it.severity == filterSeverity }
+    val dateFormatter = remember { SimpleDateFormat("HH:mm:ss yyyy-MM-dd", Locale.US) }
+    val visibleEvents = remember(events, filterSeverity) {
+        events.filter { filterSeverity == null || it.severity == filterSeverity }
+    }
+    val hasUnread = remember(events) { events.any { !it.acknowledged } }
 
     Scaffold(
         topBar = {
@@ -54,8 +59,7 @@ fun SecurityEventsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -81,7 +85,7 @@ fun SecurityEventsScreen(
                 }
             }
 
-            if (events.any { !it.acknowledged }) {
+            if (hasUnread) {
                 OutlinedButton(
                     onClick = { viewModel.acknowledgeAllEvents() },
                     modifier = Modifier.fillMaxWidth()
@@ -91,40 +95,48 @@ fun SecurityEventsScreen(
             }
 
             if (visibleEvents.isEmpty()) {
-                Text(
-                    "No matching security events recorded.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                VeilEmptyStateCard(
+                    title = "No matching events",
+                    body = "Security events will appear here when permissions change, networks switch, or discovery finds hosts."
                 )
             } else {
-                visibleEvents.forEach { ev ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(visibleEvents, key = { it.eventId }) { ev ->
+                        val formattedTime = remember(ev.timestampEpochMs) {
+                            dateFormatter.format(Date(ev.timestampEpochMs))
+                        }
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(ev.eventType.name, style = MaterialTheme.typography.labelLarge)
-                                StatusPill(
-                                    label = ev.severity.name,
-                                    isWarning = ev.severity == SecurityEventSeverity.HIGH || ev.severity == SecurityEventSeverity.MEDIUM,
-                                    isPositive = ev.acknowledged
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(ev.eventType.name, style = MaterialTheme.typography.labelLarge)
+                                    StatusPill(
+                                        label = ev.severity.name,
+                                        isWarning = ev.severity == SecurityEventSeverity.HIGH ||
+                                            ev.severity == SecurityEventSeverity.MEDIUM,
+                                        isPositive = ev.acknowledged
+                                    )
+                                }
+                                Text(ev.referenceLabel, style = MaterialTheme.typography.titleSmall)
+                                Text(ev.supportingEvidence, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Source: ${ev.source.name} • $formattedTime",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            Text(ev.referenceLabel, style = MaterialTheme.typography.titleSmall)
-                            Text(ev.supportingEvidence, style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                "Source: ${ev.source.name} • ${formatTime(ev.timestampEpochMs)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (!ev.acknowledged) {
-                                OutlinedButton(onClick = { viewModel.acknowledgeEvent(ev.eventId) }) {
-                                    Text("Acknowledge")
+                                if (!ev.acknowledged) {
+                                    OutlinedButton(onClick = { viewModel.acknowledgeEvent(ev.eventId) }) {
+                                        Text("Acknowledge")
+                                    }
                                 }
                             }
                         }
@@ -133,8 +145,4 @@ fun SecurityEventsScreen(
             }
         }
     }
-}
-
-private fun formatTime(epochMs: Long): String {
-    return SimpleDateFormat("HH:mm:ss yyyy-MM-dd", Locale.US).format(Date(epochMs))
 }

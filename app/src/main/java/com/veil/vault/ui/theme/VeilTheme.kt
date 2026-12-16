@@ -99,6 +99,7 @@ fun VeilTheme(
     MaterialTheme(
         colorScheme = if (darkTheme) VeilDarkColors else VeilLightColors,
         typography = VeilTypography,
+        shapes = VeilShapes,
         content = content
     )
 }

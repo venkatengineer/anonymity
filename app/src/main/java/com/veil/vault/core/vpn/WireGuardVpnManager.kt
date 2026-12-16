@@ -145,6 +145,9 @@ class WireGuardVpnManager(
     override suspend fun saveProfile(input: VpnProfileInput): Result<VpnProfileSummary> =
         withContext(ioDispatcher) {
             val secConfig = securityConfigDao.get() ?: SecurityConfigEntity()
+        if (context != null && VeilFreeDnsVpnService.shieldStatus.value.isActive) {
+            VeilFreeDnsVpnService.stop(context)
+        }
             val validation = WireGuardConfigValidator.validate(
                 input = input,
                 requireDnsProtection = secConfig.vpnDnsProtectionEnabled
@@ -205,6 +208,9 @@ class WireGuardVpnManager(
                 MemoryCleaner.wipe(privateKeyBytes)
             }
             val secConfig = securityConfigDao.get() ?: SecurityConfigEntity()
+        if (context != null && VeilFreeDnsVpnService.shieldStatus.value.isActive) {
+            VeilFreeDnsVpnService.stop(context)
+        }
             _status.value = _status.value.copy(
                 profile = summary,
                 permissionGranted = permissionManager.isPermissionGranted(),
@@ -263,6 +269,9 @@ class WireGuardVpnManager(
         }
 
         val secConfig = securityConfigDao.get() ?: SecurityConfigEntity()
+        if (context != null && VeilFreeDnsVpnService.shieldStatus.value.isActive) {
+            VeilFreeDnsVpnService.stop(context)
+        }
         val privateKeyBytes = try {
             keyHierarchyManager.decryptWithApplicationRootKey(entity.encryptedClientPrivateKey, AAD_WG_KEY)
         } catch (e: Exception) {
@@ -401,6 +410,9 @@ class WireGuardVpnManager(
 
     override suspend fun stopVpnForWipe() {
         disconnect()
+        if (context != null && VeilFreeDnsVpnService.shieldStatus.value.isActive) {
+            VeilFreeDnsVpnService.stop(context)
+        }
         vpnConfigDao.deleteAll()
         _status.value = VpnStatusSnapshot(permissionGranted = permissionManager.isPermissionGranted())
     }
@@ -408,6 +420,9 @@ class WireGuardVpnManager(
     override suspend fun refreshSystemVpnFlags() {
         withContext(ioDispatcher) {
             val secConfig = securityConfigDao.get() ?: SecurityConfigEntity()
+        if (context != null && VeilFreeDnsVpnService.shieldStatus.value.isActive) {
+            VeilFreeDnsVpnService.stop(context)
+        }
             val stats = try {
                 if (_status.value.state == VpnConnectionState.CONNECTED) {
                     backend.getStats(tunnel)

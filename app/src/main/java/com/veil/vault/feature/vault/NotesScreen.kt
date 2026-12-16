@@ -1,5 +1,6 @@
 package com.veil.vault.feature.vault
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,14 @@ fun NotesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            uiState.activeNote != null -> viewModel.closeNoteEditor()
+            showCreateDialog -> showCreateDialog = false
+            else -> onBack()
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshVaultData()
