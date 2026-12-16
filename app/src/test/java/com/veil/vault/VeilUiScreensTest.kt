@@ -40,7 +40,6 @@ import com.veil.vault.feature.authentication.InitialSetupScreen
 import com.veil.vault.feature.authentication.MainAuthScreen
 import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
-import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
 import com.veil.vault.feature.networkguardian.bluetooth.BluetoothGuardianScreen
 import com.veil.vault.feature.networkguardian.dashboard.NetworkGuardianDashboardScreen
@@ -107,7 +106,6 @@ class VeilUiScreensTest {
                 com.veil.vault.domain.repository.WipeStatus.Idle
             )
             override fun isWipePending(): Boolean = false
-            override fun isPostWipeGalleryActive(): Boolean = false
             override suspend fun executeEmergencyWipe() = com.veil.vault.domain.repository.WipeStatus.Idle
             override suspend fun resumeWipeIfPending() = com.veil.vault.domain.repository.WipeStatus.Idle
             override fun acknowledgeWipeCompletion() = Unit
@@ -212,33 +210,6 @@ class VeilUiScreensTest {
         // 3rd tap opens the PIN pad
         composeRule.onNodeWithContentDescription("Puzzle mode").performClick()
         assertThat(secretAuthOpenedCount).isEqualTo(1)
-    }
-
-    @Test
-    fun postWipeGalleryScreen_displaysNeutralBundledPhotosAndSupportsThreeTapFreshReset() {
-        var resetCount = 0
-        composeRule.setContent {
-            VeilTheme {
-                PostWipeGalleryScreen(
-                    onResetToSetup = { resetCount++ }
-                )
-            }
-        }
-        composeRule.onNodeWithText("Photos").assertIsDisplayed()
-        composeRule.onNodeWithText("Mountain Sunset").assertIsDisplayed()
-        composeRule.onNodeWithText("Coastal Horizon").assertIsDisplayed()
-        composeRule.onNodeWithText("Vault").assertDoesNotExist()
-        composeRule.onNodeWithText("Wipe").assertDoesNotExist()
-        composeRule.onNodeWithText("Security").assertDoesNotExist()
-
-        // 1 & 2 taps must NOT leave the decoy gallery
-        composeRule.onNodeWithContentDescription("Photo library").performClick()
-        composeRule.onNodeWithContentDescription("Photo library").performClick()
-        assertThat(resetCount).isEqualTo(0)
-
-        // 3rd tap resets post-wipe state to fresh setup
-        composeRule.onNodeWithContentDescription("Photo library").performClick()
-        assertThat(resetCount).isEqualTo(1)
     }
 
     @Test

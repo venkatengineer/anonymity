@@ -44,8 +44,8 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
         appScope.launch {
             if (wipeManager.isWipePending()) {
                 appStateController.onWipeTriggered()
-                wipeManager.resumeWipeIfPending()
-                if (wipeManager.isPostWipeGalleryActive()) {
+                val res = wipeManager.resumeWipeIfPending()
+                if (res is com.veil.vault.domain.repository.WipeStatus.CompletedReset && res.verifiedClean) {
                     appStateController.onWipeVerifiedClean()
                 }
             }
@@ -68,8 +68,8 @@ class VeilApplication : Application(), DefaultLifecycleObserver {
         appScope.launch {
             if (wipeManager.isWipePending()) {
                 appStateController.onWipeTriggered()
-                wipeManager.resumeWipeIfPending()
-                if (wipeManager.isPostWipeGalleryActive()) {
+                val res = wipeManager.resumeWipeIfPending()
+                if (res is com.veil.vault.domain.repository.WipeStatus.CompletedReset && res.verifiedClean) {
                     appStateController.onWipeVerifiedClean()
                 }
                 return@launch

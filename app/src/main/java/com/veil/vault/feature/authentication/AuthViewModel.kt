@@ -38,7 +38,6 @@ sealed class AuthNavigationEvent {
     data object ToDecoyGame : AuthNavigationEvent()
     data object ToVaultHome : AuthNavigationEvent()
     data object ToEmergencyWipe : AuthNavigationEvent()
-    data object ToPostWipeGallery : AuthNavigationEvent()
     data object ToMainAuth : AuthNavigationEvent()
 }
 
@@ -175,7 +174,6 @@ class AuthViewModel @Inject constructor(
                             val wipeResult = wipeManager.executeEmergencyWipe()
                             if (wipeResult is WipeStatus.CompletedReset && wipeResult.verifiedClean) {
                                 appStateController.onWipeVerifiedClean()
-                                _navigationEvents.tryEmit(AuthNavigationEvent.ToPostWipeGallery)
                             }
                         }
                     }

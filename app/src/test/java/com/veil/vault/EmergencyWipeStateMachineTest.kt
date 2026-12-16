@@ -211,7 +211,6 @@ class EmergencyWipeStateMachineTest {
         val result = wipeManager.executeEmergencyWipe()
         assertThat(result).isEqualTo(WipeStatus.CompletedReset(verifiedClean = true))
         assertThat(wipeManager.isWipePending()).isFalse()
-        assertThat(wipeManager.isPostWipeGalleryActive()).isTrue()
         assertThat(sessionManager.vaultSessionState.value).isEqualTo(VaultSessionState.Locked)
         assertThat(rootKeyStore.hasKey(CryptoConstants.KEYSTORE_ROOT_ALIAS)).isFalse()
         assertThat(rootKeyStore.hasKey(CryptoConstants.KEYSTORE_DB_ALIAS)).isFalse()

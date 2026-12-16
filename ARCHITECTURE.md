@@ -83,10 +83,10 @@ Android Keystore (Non-exportable AES-256-GCM wrapping key; StrongBox/TEE when av
    - `BROWSER`, `GAME`, and `WIPE` PINs issue only an `AppSessionToken` (`LaunchRoute`) and keep `VaultSessionState` strictly `Locked`.
    - `VAULT` PIN independently derives `Vault-KEK`, unwraps `VMK`, and issues `VaultAccessCapability` via `SessionManager.unlockVault(...)`.
 3. **Capability & Centralized State Enforcement (`VeilAppStateController`):**
-   - `VeilAppStateController` owns the authoritative `VeilAppState` state machine: `FIRST_RUN_SETUP`, `DECOY_GAME`, `AUTHENTICATION`, `PRIVATE_BROWSER`, `VAULT_LOCKED`, `VAULT_UNLOCKED`, `WIPE_PENDING`, `POST_WIPE_GALLERY`.
+   - `VeilAppStateController` owns the authoritative `VeilAppState` state machine: `FIRST_RUN_SETUP`, `DECOY_GAME`, `AUTHENTICATION`, `PRIVATE_BROWSER`, `VAULT_LOCKED`, `VAULT_UNLOCKED`, `WIPE_PENDING`.
    - Every `VaultRepository` operation requires a live `VaultAccessCapability` checked inside `SessionManager.withAuthorizedVaultKey(...)`.
    - Leaving the app (`VeilApplication.onStop`), inactivity timeout, or Motion Lock revokes `VaultAccessCapability`, wipes `VaultKeyMaterial` in RAM, clears `VaultViewModel` state, suspends or clears the browser session per policy, and returns navigation to `DECOY_GAME`.
-   - Emergency Wipe transitions `WIPE_PENDING -> POST_WIPE_GALLERY` only after `verifyCleanup()` confirms zero remaining key aliases, blobs, DB files, or app preferences, displaying harmless locally bundled sample photos in `PostWipeGalleryScreen`.
+   - Emergency Wipe transitions `WIPE_PENDING -> FIRST_RUN_SETUP` only after `verifyCleanup()` confirms zero remaining key aliases, blobs, DB files, or app preferences.
 
 ---
 

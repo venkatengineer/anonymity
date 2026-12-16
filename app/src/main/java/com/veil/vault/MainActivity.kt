@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                     var resolvedInitialState by remember { mutableStateOf<VeilAppState?>(null) }
 
                     LaunchedEffect(Unit) {
-                        val isSetupComplete = if (wipeManager.isWipePending() || wipeManager.isPostWipeGalleryActive()) {
+                        val isSetupComplete = if (wipeManager.isWipePending()) {
                             false
                         } else {
                             authManager.getSetupStatus().isSetupComplete
@@ -113,8 +113,7 @@ class MainActivity : ComponentActivity() {
 
                         if (radioState.anyExposureActive &&
                             !dismissedRadioWarning &&
-                            currentAppState != VeilAppState.WIPE_PENDING &&
-                            currentAppState != VeilAppState.POST_WIPE_GALLERY
+                            currentAppState != VeilAppState.WIPE_PENDING
                         ) {
                             RadioWarningDialog(
                                 radioState = radioState,

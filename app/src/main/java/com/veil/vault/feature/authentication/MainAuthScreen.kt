@@ -39,7 +39,6 @@ fun MainAuthScreen(
     onAuthenticatedGame: () -> Unit = {},
     onAuthenticatedVault: () -> Unit = {},
     onAuthenticatedWipe: () -> Unit = {},
-    onPostWipeGallery: () -> Unit = {},
     onBackToGame: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -54,7 +53,6 @@ fun MainAuthScreen(
                 AuthNavigationEvent.ToDecoyGame -> onAuthenticatedGame()
                 AuthNavigationEvent.ToVaultHome -> onAuthenticatedVault()
                 AuthNavigationEvent.ToEmergencyWipe -> onAuthenticatedWipe()
-                AuthNavigationEvent.ToPostWipeGallery -> onPostWipeGallery()
                 AuthNavigationEvent.ToMainAuth -> Unit
             }
         }

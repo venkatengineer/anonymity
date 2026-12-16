@@ -147,14 +147,14 @@ class VeilStateControllerAndLifecycleTest {
     }
 
     @Test
-    fun failedWipeNeverEntersPostWipeGallery_andVerifiedWipePersistsAcrossProcessRecreation() = runTest {
+    fun failedWipeStaysPending_andVerifiedWipeResetsToFirstRunSetup() = runTest {
         setupAllFourPins()
         stateController.resolveInitialState(isSetupComplete = true)
 
         stateController.onWipeTriggered()
         assertThat(stateController.appState.value).isEqualTo(VeilAppState.WIPE_PENDING)
 
-        // If wipe is still pending / not verified clean, transition to POST_WIPE_GALLERY MUST fail
+        // If wipe is still pending / not verified clean, transition out of WIPE_PENDING MUST fail
         wipeStateStore.persistStage(WipeStage.VAULT_FILES_DELETED)
         assertThat(stateController.onWipeVerifiedClean()).isFalse()
         assertThat(stateController.appState.value).isEqualTo(VeilAppState.WIPE_PENDING)
@@ -163,14 +163,14 @@ class VeilStateControllerAndLifecycleTest {
         val recreatedPending = VeilAppStateController(SessionManager(timeProvider), wipeStateStore)
         assertThat(recreatedPending.resolveInitialState(isSetupComplete = false)).isEqualTo(VeilAppState.WIPE_PENDING)
 
-        // Only after POST_WIPE_GALLERY marker is written does transition succeed and survive restart
-        wipeStateStore.persistStage(WipeStage.POST_WIPE_GALLERY)
+        // Only after marker is cleared upon verified wipe does transition succeed cleanly to FIRST_RUN_SETUP
+        wipeStateStore.clearMarker()
         assertThat(stateController.onWipeVerifiedClean()).isTrue()
-        assertThat(stateController.appState.value).isEqualTo(VeilAppState.POST_WIPE_GALLERY)
+        assertThat(stateController.appState.value).isEqualTo(VeilAppState.FIRST_RUN_SETUP)
 
         val recreatedAfterWipe = VeilAppStateController(SessionManager(timeProvider), wipeStateStore)
         assertThat(recreatedAfterWipe.resolveInitialState(isSetupComplete = false))
-            .isEqualTo(VeilAppState.POST_WIPE_GALLERY)
+            .isEqualTo(VeilAppState.FIRST_RUN_SETUP)
     }
 
     @Test

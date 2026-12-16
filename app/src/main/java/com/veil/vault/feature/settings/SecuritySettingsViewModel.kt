@@ -126,8 +126,6 @@ class SecuritySettingsViewModel @Inject constructor(
             val result = wipeManager.resumeWipeIfPending()
             if (result is WipeStatus.CompletedReset && result.verifiedClean) {
                 appStateController.onWipeVerifiedClean()
-            } else if (wipeManager.isPostWipeGalleryActive()) {
-                appStateController.onWipeVerifiedClean()
             }
         }
     }

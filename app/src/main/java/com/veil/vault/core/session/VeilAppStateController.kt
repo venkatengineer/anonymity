@@ -19,8 +19,7 @@ enum class VeilAppState {
     PRIVATE_BROWSER,
     VAULT_LOCKED,
     VAULT_UNLOCKED,
-    WIPE_PENDING,
-    POST_WIPE_GALLERY
+    WIPE_PENDING
 }
 
 @Singleton
@@ -44,7 +43,6 @@ class VeilAppStateController @Inject constructor(
     private fun computeInitialState(isSetupComplete: Boolean): VeilAppState {
         return when {
             wipeStateStore.isWipePending() -> VeilAppState.WIPE_PENDING
-            wipeStateStore.isPostWipeGalleryActive() -> VeilAppState.POST_WIPE_GALLERY
             !isSetupComplete -> VeilAppState.FIRST_RUN_SETUP
             else -> VeilAppState.DECOY_GAME
         }
@@ -52,7 +50,7 @@ class VeilAppStateController @Inject constructor(
 
     fun onSetupCompleted(): Boolean = synchronized(lock) {
         val current = _appState.value
-        if (current != VeilAppState.FIRST_RUN_SETUP && current != VeilAppState.POST_WIPE_GALLERY) {
+        if (current != VeilAppState.FIRST_RUN_SETUP) {
             return@synchronized false
         }
         _appState.value = VeilAppState.DECOY_GAME
@@ -73,7 +71,7 @@ class VeilAppStateController @Inject constructor(
 
     fun onGameAuthenticated(token: AppSessionToken): Boolean = synchronized(lock) {
         if (!token.isValid || token.route != LaunchRoute.GAME) return@synchronized false
-        if (_appState.value == VeilAppState.WIPE_PENDING || _appState.value == VeilAppState.POST_WIPE_GALLERY) {
+        if (_appState.value == VeilAppState.WIPE_PENDING) {
             return@synchronized false
         }
         // Game credential NEVER unlocks Vault
@@ -84,7 +82,7 @@ class VeilAppStateController @Inject constructor(
 
     fun onBrowserAuthenticated(token: AppSessionToken): Boolean = synchronized(lock) {
         if (!token.isValid || token.route != LaunchRoute.BROWSER) return@synchronized false
-        if (_appState.value == VeilAppState.WIPE_PENDING || _appState.value == VeilAppState.POST_WIPE_GALLERY) {
+        if (_appState.value == VeilAppState.WIPE_PENDING) {
             return@synchronized false
         }
         // Browser credential NEVER unlocks Vault
@@ -114,7 +112,7 @@ class VeilAppStateController @Inject constructor(
         if (capability.isRevoked || sessionManager.currentVaultCapabilityOrNull()?.capabilityId != capability.capabilityId) {
             return@synchronized false
         }
-        if (_appState.value == VeilAppState.WIPE_PENDING || _appState.value == VeilAppState.POST_WIPE_GALLERY) {
+        if (_appState.value == VeilAppState.WIPE_PENDING) {
             sessionManager.lockVault("blocked_by_wipe_state")
             return@synchronized false
         }
@@ -176,8 +174,7 @@ class VeilAppStateController @Inject constructor(
         val current = _appState.value
         val next = when (current) {
             VeilAppState.FIRST_RUN_SETUP,
-            VeilAppState.WIPE_PENDING,
-            VeilAppState.POST_WIPE_GALLERY -> current
+            VeilAppState.WIPE_PENDING -> current
             VeilAppState.DECOY_GAME,
             VeilAppState.AUTHENTICATION,
             VeilAppState.PRIVATE_BROWSER,
@@ -194,8 +191,7 @@ class VeilAppStateController @Inject constructor(
         val current = _appState.value
         val next = when (current) {
             VeilAppState.FIRST_RUN_SETUP,
-            VeilAppState.WIPE_PENDING,
-            VeilAppState.POST_WIPE_GALLERY -> current
+            VeilAppState.WIPE_PENDING -> current
             else -> VeilAppState.DECOY_GAME
         }
         _appState.value = next
@@ -210,18 +206,10 @@ class VeilAppStateController @Inject constructor(
     }
 
     fun onWipeVerifiedClean(): Boolean = synchronized(lock) {
-        if (!wipeStateStore.isPostWipeGalleryActive()) {
+        if (wipeStateStore.isWipePending()) {
             return@synchronized false
         }
         sessionManager.lockAllSessions("wipe_verified_clean")
-        _appState.value = VeilAppState.POST_WIPE_GALLERY
-        true
-    }
-
-    fun onResetFromPostWipeToFirstRun(): Boolean = synchronized(lock) {
-        if (_appState.value != VeilAppState.POST_WIPE_GALLERY) return@synchronized false
-        wipeStateStore.clearMarker()
-        sessionManager.lockAllSessions("post_wipe_reset")
         _appState.value = VeilAppState.FIRST_RUN_SETUP
         true
     }

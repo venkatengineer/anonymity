@@ -41,10 +41,9 @@ fun EmergencyWipeScreen(
         }
     }
 
-    // When invoked automatically via WIPE credential, show only a neutral spinner
-    // while cleanup executes (never a "deleting secret vault" message) and wait
-    // until WipeStatus.CompletedReset(verifiedClean=true) advances VeilAppStateController
-    // to POST_WIPE_GALLERY.
+    // When invoked automatically via WIPE credential, show only a quiet indicator
+    // while cleanup executes and wait until WipeStatus.CompletedReset(verifiedClean=true)
+    // advances VeilAppStateController cleanly back to FIRST_RUN_SETUP.
     if (autoTriggeredByWipeCredential && status !is WipeStatus.FailedVerification) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -104,7 +103,7 @@ fun EmergencyWipeScreen(
                     VeilContextualProgress(label = "Performing cryptographic erasure (${s.stage.name})...")
                 }
                 is WipeStatus.CompletedReset -> {
-                    // VeilAppStateController immediately routes to PostWipeGalleryScreen
+                    // VeilAppStateController immediately routes back to FIRST_RUN_SETUP
                     CircularProgressIndicator()
                 }
                 is WipeStatus.FailedVerification -> {

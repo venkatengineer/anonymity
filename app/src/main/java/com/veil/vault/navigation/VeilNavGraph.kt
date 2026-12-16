@@ -30,7 +30,6 @@ import com.veil.vault.feature.browser.BrowserViewModel
 import com.veil.vault.feature.browser.PrivateBrowserScreen
 import com.veil.vault.feature.decoy.DecoyGameScreen
 import com.veil.vault.feature.decoy.DecoyGameViewModel
-import com.veil.vault.feature.gallery.PostWipeGalleryScreen
 import com.veil.vault.feature.network.ApprovedDevicesScreen
 import com.veil.vault.feature.network.NetworkAndDevicesViewModel
 import com.veil.vault.feature.networkguardian.NetworkGuardianViewModel
@@ -84,7 +83,6 @@ fun VeilNavGraph(
         VeilAppState.VAULT_LOCKED -> VeilRoutes.VAULT_UNLOCK
         VeilAppState.VAULT_UNLOCKED -> VeilRoutes.VAULT_HOME
         VeilAppState.WIPE_PENDING -> VeilRoutes.EMERGENCY_WIPE
-        VeilAppState.POST_WIPE_GALLERY -> VeilRoutes.POST_WIPE_GALLERY
     }
 
     // Authoritative state-to-navigation projection: prevents stale destinations or unauthorized backstacks
@@ -126,7 +124,6 @@ fun VeilNavGraph(
                 VeilRoutes.EMERGENCY_WIPE
             )
             VeilAppState.WIPE_PENDING -> setOf(VeilRoutes.EMERGENCY_WIPE)
-            VeilAppState.POST_WIPE_GALLERY -> setOf(VeilRoutes.POST_WIPE_GALLERY)
         }
 
         if (currentRoute != null && currentRoute !in allowedRoutes) {
@@ -138,7 +135,6 @@ fun VeilNavGraph(
                 VeilAppState.VAULT_LOCKED -> VeilRoutes.VAULT_UNLOCK
                 VeilAppState.VAULT_UNLOCKED -> VeilRoutes.VAULT_HOME
                 VeilAppState.WIPE_PENDING -> VeilRoutes.EMERGENCY_WIPE
-                VeilAppState.POST_WIPE_GALLERY -> VeilRoutes.POST_WIPE_GALLERY
             }
             navController.navigate(target) {
                 popUpTo(0) { inclusive = true }
@@ -426,15 +422,6 @@ fun VeilNavGraph(
                 onBack = if (!autoTriggerWipe) {
                     { navController.popBackStack() }
                 } else null
-            )
-        }
-
-        composable(VeilRoutes.POST_WIPE_GALLERY) {
-            PostWipeGalleryScreen(
-                onResetToSetup = {
-                    autoTriggerWipe = false
-                    appStateController.onResetFromPostWipeToFirstRun()
-                }
             )
         }
     }
