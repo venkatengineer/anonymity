@@ -1,5 +1,6 @@
 package com.veil.vault.feature.gallery
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -15,9 +16,13 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -25,6 +30,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,12 +65,40 @@ private val BUNDLED_SAMPLE_PHOTOS = listOf(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PostWipeGalleryScreen() {
+fun PostWipeGalleryScreen(
+    onResetToSetup: () -> Unit = {}
+) {
     var selectedPhoto by remember { mutableStateOf<NeutralSamplePhoto?>(null) }
+    var iconTapCount by remember { mutableIntStateOf(0) }
+    var lastIconTapMs by remember { mutableLongStateOf(0L) }
+
+    BackHandler(enabled = selectedPhoto != null) {
+        selectedPhoto = null
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    // Discreet 3-tap gesture allows starting fresh setup after a wipe without exposing UI text
+                    IconButton(onClick = {
+                        val now = System.currentTimeMillis()
+                        val next = if (now - lastIconTapMs <= 2_500L) iconTapCount + 1 else 1
+                        lastIconTapMs = now
+                        if (next >= 3) {
+                            iconTapCount = 0
+                            onResetToSetup()
+                        } else {
+                            iconTapCount = next
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = "Photo library",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
                 title = { Text("Photos") }
             )
         }

@@ -430,7 +430,12 @@ fun VeilNavGraph(
         }
 
         composable(VeilRoutes.POST_WIPE_GALLERY) {
-            PostWipeGalleryScreen()
+            PostWipeGalleryScreen(
+                onResetToSetup = {
+                    autoTriggerWipe = false
+                    appStateController.onResetFromPostWipeToFirstRun()
+                }
+            )
         }
     }
 }

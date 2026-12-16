@@ -215,10 +215,13 @@ class VeilUiScreensTest {
     }
 
     @Test
-    fun postWipeGalleryScreen_displaysNeutralBundledPhotosWithoutVaultOrWipeMessages() {
+    fun postWipeGalleryScreen_displaysNeutralBundledPhotosAndSupportsThreeTapFreshReset() {
+        var resetCount = 0
         composeRule.setContent {
             VeilTheme {
-                PostWipeGalleryScreen()
+                PostWipeGalleryScreen(
+                    onResetToSetup = { resetCount++ }
+                )
             }
         }
         composeRule.onNodeWithText("Photos").assertIsDisplayed()
@@ -227,6 +230,15 @@ class VeilUiScreensTest {
         composeRule.onNodeWithText("Vault").assertDoesNotExist()
         composeRule.onNodeWithText("Wipe").assertDoesNotExist()
         composeRule.onNodeWithText("Security").assertDoesNotExist()
+
+        // 1 & 2 taps must NOT leave the decoy gallery
+        composeRule.onNodeWithContentDescription("Photo library").performClick()
+        composeRule.onNodeWithContentDescription("Photo library").performClick()
+        assertThat(resetCount).isEqualTo(0)
+
+        // 3rd tap resets post-wipe state to fresh setup
+        composeRule.onNodeWithContentDescription("Photo library").performClick()
+        assertThat(resetCount).isEqualTo(1)
     }
 
     @Test
